@@ -286,7 +286,7 @@ pub struct SendRequestInput {
     pub request: RequestSpec,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HttpResponseOutput {
     pub status: u16,
     pub status_text: String,
@@ -297,13 +297,25 @@ pub struct HttpResponseOutput {
     pub resolved_url: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct HistoryEntry {
     pub id: String,
     pub timestamp: String,
     pub workspace_path: String,
     pub request: RequestSpec,
     pub response: HttpResponseOutput,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ScratchpadTab {
+    pub id: String,
+    pub spec: RequestSpec,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct ScratchpadState {
+    pub tabs: Vec<ScratchpadTab>,
+    pub active_tab_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
