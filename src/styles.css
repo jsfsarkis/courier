@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@layer base {
+  * {
+    border-color: var(--color-zinc-800);
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+  }
+
+  input,
+  textarea,
+  select,
+  .cm-editor,
+  .selectable-text {
+    user-select: text;
+  }
+}
+
+/* Subtle thin scrollbars matching Linear-style dark surfaces */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(113, 113, 122, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(161, 161, 170, 0.55);
+}
+
+/* Ensure CodeMirror 6 fills flex panes cleanly */
+.cm-theme,
+.cm-editor {
+  height: 100%;
+  font-size: 12.5px;
+}
+
+.cm-editor.cm-focused {
+  outline: none !important;
+}
