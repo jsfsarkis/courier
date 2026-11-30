@@ -23,4 +23,19 @@ export default defineConfig({
       ignored: ["**/src-tauri/**"],
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          codemirror: [
+            "@uiw/react-codemirror",
+            "@codemirror/view",
+            "@codemirror/lang-json",
+            "@codemirror/lang-markdown",
+          ],
+          markdown: ["react-markdown", "remark-gfm"],
+        },
+      },
+    },
+  },
 });
