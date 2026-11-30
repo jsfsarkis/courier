@@ -11,6 +11,10 @@ import {
   deleteWorkspaceRequest,
   getAppState,
   getEnvironmentBundle,
+  getWorkspaceGitStatus,
+  gitCommitAndPushWorkspace,
+  gitInitWorkspace,
+  gitPullWorkspace,
   importCollectionIntoWorkspace,
   listHistory,
   loadDotenvSecrets,
@@ -30,15 +34,19 @@ import {
   sendHttpRequest,
   setActiveEnvironment,
   setActiveWorkspace,
+  setAppTheme,
 } from "../lib/ipc";
 import { parseDisplayUrl, syncPathParams } from "../lib/urlSync";
 import {
   createDefaultAuthConfig,
   createDefaultRequestSpec,
+  type AppTheme,
   type AuthConfig,
   type CollectionMeta,
   type EnvironmentBundle,
   type EnvironmentFile,
+  type GitStatusInfo,
+  type GitSyncResult,
   type HistoryEntry,
   type HttpMethod,
   type HttpResponseOutput,
@@ -128,12 +136,25 @@ const EMPTY_ENV_BUNDLE: EnvironmentBundle = {
   resolved_variables: {},
 };
 
+function applyThemeClass(theme: AppTheme) {
+  if (typeof document === "undefined") return;
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  document.documentElement.classList.toggle("light", theme === "light");
+}
+
 interface AppStoreState {
   initialized: boolean;
+  theme: AppTheme;
   activeWorkspacePath: string | null;
   workspaceSnapshot: WorkspaceSnapshot | null;
   recentWorkspaces: RecentWorkspace[];
   sidebarTab: SidebarTab;
+
+  gitStatus: GitStatusInfo | null;
+  gitSyncing: boolean;
+  lastGitResult: GitSyncResult | null;
+  gitPopoverOpen: boolean;
+  commandPaletteOpen: boolean;
 
   environmentBundle: EnvironmentBundle;
   envModalOpen: boolean;
@@ -202,6 +223,15 @@ interface AppStoreState {
   setSelectedExample: (tabId: string, selection: "live" | number) => void;
   openImportExportModal: (mode?: ImportExportMode) => void;
   closeImportExportModal: () => void;
+  toggleTheme: () => Promise<void>;
+  setGitPopoverOpen: (open: boolean) => void;
+  refreshGitStatus: () => Promise<void>;
+  initGitRepoAction: () => Promise<void>;
+  pullGitAction: () => Promise<void>;
+  commitAndPushGitAction: (message: string, push: boolean) => Promise<void>;
+  openCommandPalette: () => void;
+  closeCommandPalette: () => void;
+  toggleCommandPalette: () => void;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
   toggleSplitDirection: () => void;
@@ -247,10 +277,17 @@ const initialTabId = "initial-tab";
 
 export const useAppStore = create<AppStoreState>((set, get) => ({
   initialized: false,
+  theme: "dark",
   activeWorkspacePath: null,
   workspaceSnapshot: null,
   recentWorkspaces: [],
   sidebarTab: "collection",
+
+  gitStatus: null,
+  gitSyncing: false,
+  lastGitResult: null,
+  gitPopoverOpen: false,
+  commandPaletteOpen: false,
 
   environmentBundle: EMPTY_ENV_BUNDLE,
   envModalOpen: false,
@@ -273,7 +310,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   hydrate: async () => {
     const [appState, history] = await Promise.all([getAppState(), listHistory()]);
+    const initialTheme: AppTheme = appState.theme === "light" ? "light" : "dark";
+    applyThemeClass(initialTheme);
     set({
+      theme: initialTheme,
       recentWorkspaces: appState.recent_workspaces,
       history,
     });
@@ -318,6 +358,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       set({
         activeWorkspacePath: null,
         workspaceSnapshot: null,
+        gitStatus: null,
+        lastGitResult: null,
+        gitPopoverOpen: false,
         environmentBundle: envBundle,
         tabs,
         activeTabId,
@@ -327,10 +370,11 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
 
     const snapshot = await setActiveWorkspace(workspacePath);
-    const [draftState, appState, envBundle] = await Promise.all([
+    const [draftState, appState, envBundle, gitStatus] = await Promise.all([
       loadWorkspaceDrafts(workspacePath),
       getAppState(),
       getEnvironmentBundle(workspacePath),
+      getWorkspaceGitStatus(workspacePath),
     ]);
 
     const diskByPath = new Map(
@@ -383,6 +427,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({
       activeWorkspacePath: workspacePath,
       workspaceSnapshot: snapshot,
+      gitStatus,
+      lastGitResult: null,
+      gitPopoverOpen: false,
       environmentBundle: envBundle,
       recentWorkspaces: appState.recent_workspaces,
       tabs: reconciledTabs,
@@ -405,9 +452,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       return;
     }
 
-    const [snapshot, envBundle] = await Promise.all([
+    const [snapshot, envBundle, gitStatus] = await Promise.all([
       reloadWorkspace(activeWorkspacePath),
       getEnvironmentBundle(activeWorkspacePath),
+      getWorkspaceGitStatus(activeWorkspacePath),
     ]);
     const diskByPath = new Map(
       snapshot.requests.map((r) => [r.rel_path, r.spec] as const),
@@ -433,6 +481,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({
       workspaceSnapshot: snapshot,
       environmentBundle: envBundle,
+      gitStatus,
       tabs: nextTabs,
     });
     scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
@@ -588,7 +637,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
 
     await saveWorkspaceRequest(activeWorkspacePath, finalRelPath, activeTab.spec);
-    const snapshot = await reloadWorkspace(activeWorkspacePath);
+    const [snapshot, gitStatus] = await Promise.all([
+      reloadWorkspace(activeWorkspacePath),
+      getWorkspaceGitStatus(activeWorkspacePath),
+    ]);
 
     const savedClone = structuredClone(activeTab.spec);
     const nextTabs = get().tabs.map((t) =>
@@ -599,6 +651,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     set({
       workspaceSnapshot: snapshot,
+      gitStatus,
       tabs: nextTabs,
     });
     scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
@@ -760,6 +813,99 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   closeImportExportModal: () => set({ importExportModalOpen: false }),
 
+  toggleTheme: async () => {
+    const next: AppTheme = get().theme === "dark" ? "light" : "dark";
+    applyThemeClass(next);
+    set({ theme: next });
+    await setAppTheme(next);
+  },
+
+  setGitPopoverOpen: (open) => set({ gitPopoverOpen: open }),
+
+  refreshGitStatus: async () => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) {
+      set({ gitStatus: null });
+      return;
+    }
+    const gitStatus = await getWorkspaceGitStatus(activeWorkspacePath);
+    set({ gitStatus });
+  },
+
+  initGitRepoAction: async () => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) return;
+    set({ gitSyncing: true });
+    try {
+      const res = await gitInitWorkspace(activeWorkspacePath);
+      set({ lastGitResult: res, gitStatus: res.status });
+    } finally {
+      set({ gitSyncing: false });
+    }
+  },
+
+  pullGitAction: async () => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) return;
+    set({ gitSyncing: true });
+    try {
+      const res = await gitPullWorkspace(activeWorkspacePath);
+      set({ lastGitResult: res, gitStatus: res.status });
+      await get().reloadActiveWorkspace();
+    } catch (err) {
+      set({
+        lastGitResult: {
+          ok: false,
+          summary: err instanceof Error ? err.message : String(err),
+          details: "",
+          status: get().gitStatus ?? {
+            is_repo: false,
+            branch: "",
+            dirty_files: [],
+            ahead: 0,
+            behind: 0,
+            has_upstream: false,
+          },
+        },
+      });
+    } finally {
+      set({ gitSyncing: false });
+    }
+  },
+
+  commitAndPushGitAction: async (message, push) => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) return;
+    set({ gitSyncing: true });
+    try {
+      const res = await gitCommitAndPushWorkspace(activeWorkspacePath, message, push);
+      set({ lastGitResult: res, gitStatus: res.status });
+    } catch (err) {
+      set({
+        lastGitResult: {
+          ok: false,
+          summary: err instanceof Error ? err.message : String(err),
+          details: "",
+          status: get().gitStatus ?? {
+            is_repo: false,
+            branch: "",
+            dirty_files: [],
+            ahead: 0,
+            behind: 0,
+            has_upstream: false,
+          },
+        },
+      });
+    } finally {
+      set({ gitSyncing: false });
+    }
+  },
+
+  openCommandPalette: () => set({ commandPaletteOpen: true }),
+  closeCommandPalette: () => set({ commandPaletteOpen: false }),
+  toggleCommandPalette: () =>
+    set((s) => ({ commandPaletteOpen: !s.commandPaletteOpen })),
+
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   toggleSplitDirection: () =>
@@ -837,13 +983,15 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       return;
     }
 
-    const [snapshot, appState] = await Promise.all([
+    const [snapshot, appState, gitStatus] = await Promise.all([
       importCollectionIntoWorkspace(activeWorkspacePath, targetSubfolder, bundle),
       getAppState(),
+      getWorkspaceGitStatus(activeWorkspacePath),
     ]);
 
     set({
       workspaceSnapshot: snapshot,
+      gitStatus,
       recentWorkspaces: appState.recent_workspaces,
       sidebarTab: "collection",
     });

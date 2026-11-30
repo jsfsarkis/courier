@@ -3,6 +3,7 @@ import CodeMirror from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorView } from "@codemirror/view";
+import { useAppStore } from "../store/useAppStore";
 
 interface CodeEditorProps {
   value: string;
@@ -12,7 +13,7 @@ interface CodeEditorProps {
   placeholder?: string;
 }
 
-const courierEditorTheme = EditorView.theme(
+const darkSurfaceTheme = EditorView.theme(
   {
     "&": {
       backgroundColor: "transparent",
@@ -38,6 +39,32 @@ const courierEditorTheme = EditorView.theme(
   { dark: true },
 );
 
+const lightSurfaceTheme = EditorView.theme(
+  {
+    "&": {
+      backgroundColor: "transparent",
+      color: "#18181b",
+    },
+    ".cm-gutters": {
+      backgroundColor: "#f4f4f6",
+      color: "#71717a",
+      borderRight: "1px solid #e4e4e7",
+    },
+    ".cm-activeLineGutter": {
+      backgroundColor: "#e4e4e7",
+      color: "#27272a",
+    },
+    ".cm-activeLine": {
+      backgroundColor: "rgba(228, 228, 231, 0.45)",
+    },
+    ".cm-content": {
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+      padding: "8px 0",
+    },
+  },
+  { dark: false },
+);
+
 export function CodeEditor({
   value,
   onChange,
@@ -45,22 +72,27 @@ export function CodeEditor({
   readOnly = false,
   placeholder,
 }: CodeEditorProps) {
+  const theme = useAppStore((s) => s.theme);
+
   const extensions = useMemo(() => {
-    const base = [EditorView.lineWrapping, courierEditorTheme];
+    const base = [
+      EditorView.lineWrapping,
+      theme === "light" ? lightSurfaceTheme : darkSurfaceTheme,
+    ];
     if (language === "json") {
       base.push(json());
     } else if (language === "markdown") {
       base.push(markdown());
     }
     return base;
-  }, [language]);
+  }, [language, theme]);
 
   return (
     <div className="h-full w-full overflow-hidden">
       <CodeMirror
         value={value}
         height="100%"
-        theme="dark"
+        theme={theme}
         readOnly={readOnly}
         editable={!readOnly}
         placeholder={placeholder}

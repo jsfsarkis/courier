@@ -24,6 +24,8 @@ export type RequestSubTab =
 
 export type ResponseSubTab = "pretty" | "raw" | "headers";
 
+export type AppTheme = "dark" | "light";
+
 export interface KeyValueItem {
   key: string;
   value: string;
@@ -146,6 +148,23 @@ export interface AppPersistentState {
   active_environment: string | null;
   recent_workspaces: RecentWorkspace[];
   active_env_by_workspace?: Record<string, string | null>;
+  theme?: AppTheme;
+}
+
+export interface GitStatusInfo {
+  is_repo: boolean;
+  branch: string;
+  dirty_files: string[];
+  ahead: number;
+  behind: number;
+  has_upstream: boolean;
+}
+
+export interface GitSyncResult {
+  ok: boolean;
+  summary: string;
+  details: string;
+  status: GitStatusInfo;
 }
 
 export interface SendRequestInput {

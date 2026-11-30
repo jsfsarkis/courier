@@ -1,4 +1,19 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Linear-inspired crisp Light mode overrides mapped onto zinc surface/text tokens */
+html.light {
+  --color-zinc-950: #ffffff;
+  --color-zinc-900: #f4f4f6;
+  --color-zinc-800: #e4e4e7;
+  --color-zinc-700: #d4d4d8;
+  --color-zinc-600: #71717a;
+  --color-zinc-500: #52525b;
+  --color-zinc-400: #3f3f46;
+  --color-zinc-300: #27272a;
+  --color-zinc-200: #18181b;
+  --color-zinc-100: #09090b;
+}
 
 @layer base {
   * {
@@ -19,7 +34,7 @@
   }
 }
 
-/* Subtle thin scrollbars matching Linear-style dark surfaces */
+/* Subtle thin scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;

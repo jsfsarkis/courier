@@ -5,10 +5,13 @@ import type { ImportedCollectionBundle } from "./converters/hoppscotch";
 import {
   createDefaultRequestSpec,
   type AppPersistentState,
+  type AppTheme,
   type CollectionMeta,
   type EnvironmentBundle,
   type EnvironmentFile,
   type FolderEntry,
+  type GitStatusInfo,
+  type GitSyncResult,
   type HistoryEntry,
   type RequestEntry,
   type RequestSpec,
@@ -34,13 +37,59 @@ export async function sendHttpRequest(input: SendRequestInput): Promise<HistoryE
 
 export async function getAppState(): Promise<AppPersistentState> {
   if (!isTauriRuntime()) {
+    const savedTheme = (localStorage.getItem("courier.theme") as AppTheme | null) ?? "dark";
     return {
       active_workspace_path: null,
       active_environment: null,
       recent_workspaces: [],
+      theme: savedTheme,
     };
   }
   return invoke<AppPersistentState>("get_app_state");
+}
+
+export async function setAppTheme(theme: AppTheme): Promise<AppPersistentState> {
+  if (!isTauriRuntime()) {
+    localStorage.setItem("courier.theme", theme);
+    return getAppState();
+  }
+  return invoke<AppPersistentState>("set_app_theme", { theme });
+}
+
+export async function getWorkspaceGitStatus(
+  workspacePath: string,
+): Promise<GitStatusInfo> {
+  if (!isTauriRuntime()) {
+    return {
+      is_repo: false,
+      branch: "",
+      dirty_files: [],
+      ahead: 0,
+      behind: 0,
+      has_upstream: false,
+    };
+  }
+  return invoke<GitStatusInfo>("get_workspace_git_status", { workspacePath });
+}
+
+export async function gitInitWorkspace(workspacePath: string): Promise<GitSyncResult> {
+  return invoke<GitSyncResult>("git_init_workspace", { workspacePath });
+}
+
+export async function gitPullWorkspace(workspacePath: string): Promise<GitSyncResult> {
+  return invoke<GitSyncResult>("git_pull_workspace", { workspacePath });
+}
+
+export async function gitCommitAndPushWorkspace(
+  workspacePath: string,
+  message: string,
+  push: boolean,
+): Promise<GitSyncResult> {
+  return invoke<GitSyncResult>("git_commit_and_push_workspace", {
+    workspacePath,
+    message,
+    push,
+  });
 }
 
 export async function getEnvironmentBundle(

@@ -1,14 +1,28 @@
 import { useState } from "react";
-import { ArrowDownUp, Columns2, Globe, KeyRound, PanelLeft, Plus, Rows2, X } from "lucide-react";
+import {
+  ArrowDownUp,
+  Columns2,
+  Globe,
+  KeyRound,
+  Moon,
+  PanelLeft,
+  Plus,
+  Rows2,
+  Search,
+  Sun,
+  X,
+} from "lucide-react";
 import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
 import { useAppStore } from "../store/useAppStore";
+import { GitSyncPopover } from "./GitSyncPopover";
 
 export function TabBar() {
   const tabs = useAppStore((s) => s.tabs);
   const activeTabId = useAppStore((s) => s.activeTabId);
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const environmentBundle = useAppStore((s) => s.environmentBundle);
+  const theme = useAppStore((s) => s.theme);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const splitDirection = useAppStore((s) => s.splitDirection);
   const selectTab = useAppStore((s) => s.selectTab);
@@ -18,6 +32,8 @@ export function TabBar() {
   const selectEnvironmentAction = useAppStore((s) => s.selectEnvironmentAction);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
   const openImportExportModal = useAppStore((s) => s.openImportExportModal);
+  const openCommandPalette = useAppStore((s) => s.openCommandPalette);
+  const toggleTheme = useAppStore((s) => s.toggleTheme);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const toggleSplitDirection = useAppStore((s) => s.toggleSplitDirection);
 
@@ -26,6 +42,8 @@ export function TabBar() {
 
   const isTeamWorkspace = Boolean(activeWorkspacePath);
   const resolvedVarCount = Object.keys(environmentBundle.resolved_variables).length;
+  const isMac =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
   const startRename = (tabId: string, currentName: string) => {
     setEditingTabId(tabId);
@@ -70,7 +88,7 @@ export function TabBar() {
                 }
               }}
               onDoubleClick={() => startRename(tab.id, tab.spec.name)}
-              className={`group relative flex h-7 max-w-56 min-w-32 cursor-pointer items-center gap-1.5 rounded px-2.5 text-xs transition-colors ${
+              className={`group relative flex h-7 max-w-52 min-w-28 cursor-pointer items-center gap-1.5 rounded px-2.5 text-xs transition-colors ${
                 isActive
                   ? "bg-zinc-900 text-zinc-100 ring-1 ring-zinc-800"
                   : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
@@ -145,8 +163,20 @@ export function TabBar() {
         </button>
       </div>
 
-      {/* Environment Switcher + .env Secrets Trigger */}
+      {/* Right-hand Toolbar: Command Palette, Git Sync, Environments, Import/Export, Theme, Layout */}
       <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={openCommandPalette}
+          title="Command Palette (Cmd/Ctrl+K)"
+          className="flex h-7 items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/80 px-2 text-xs text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+        >
+          <Search className="h-3 w-3" />
+          <kbd className="font-mono text-[10px]">{isMac ? "⌘K" : "Ctrl+K"}</kbd>
+        </button>
+
+        <GitSyncPopover />
+
         <div className="flex h-7 items-center rounded border border-zinc-800 bg-zinc-900/80 px-2 gap-1.5">
           <Globe
             className={`h-3 w-3 shrink-0 ${
@@ -159,10 +189,10 @@ export function TabBar() {
             onChange={(e) =>
               void selectEnvironmentAction(e.target.value ? e.target.value : null)
             }
-            className="h-6 max-w-36 cursor-pointer bg-transparent text-xs text-zinc-200 focus:outline-none"
+            className="h-6 max-w-32 cursor-pointer bg-transparent text-xs text-zinc-200 focus:outline-none"
           >
             <option value="" className="bg-zinc-900 text-zinc-400">
-              No Environment
+              No Env
             </option>
             {environmentBundle.environments.map((env) => (
               <option key={env.name} value={env.name} className="bg-zinc-900 text-zinc-100">
@@ -188,14 +218,26 @@ export function TabBar() {
           type="button"
           onClick={() => openImportExportModal("import")}
           title="Import / Export (Hoppscotch, Postman, cURL, AI Markdown)"
-          className="flex h-7 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/80 px-2 text-xs text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+          className="flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900/80 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
         >
-          <ArrowDownUp className="h-3 w-3 text-indigo-400" />
-          <span className="hidden xl:inline text-[11px]">Import / Export</span>
+          <ArrowDownUp className="h-3.5 w-3.5 text-indigo-400" />
         </button>
       </div>
 
       <div className="h-4 w-px bg-zinc-800/80 mx-0.5 shrink-0" />
+
+      <button
+        type="button"
+        onClick={() => void toggleTheme()}
+        title={`Switch to ${theme === "dark" ? "Light" : "Dark"} Mode`}
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+      >
+        {theme === "dark" ? (
+          <Sun className="h-3.5 w-3.5" />
+        ) : (
+          <Moon className="h-3.5 w-3.5" />
+        )}
+      </button>
 
       <button
         type="button"

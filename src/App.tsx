@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CommandPalette } from "./components/CommandPalette";
 import { EnvironmentModal } from "./components/EnvironmentModal";
 import { HistorySidebar } from "./components/HistorySidebar";
 import { ImportExportModal } from "./components/ImportExportModal";
@@ -16,6 +17,8 @@ export function App() {
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const envModalOpen = useAppStore((s) => s.envModalOpen);
   const importExportModalOpen = useAppStore((s) => s.importExportModalOpen);
+  const commandPaletteOpen = useAppStore((s) => s.commandPaletteOpen);
+  const toggleCommandPalette = useAppStore((s) => s.toggleCommandPalette);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
   const sendActiveRequest = useAppStore((s) => s.sendActiveRequest);
   const saveActiveTab = useAppStore((s) => s.saveActiveTab);
@@ -27,7 +30,6 @@ export function App() {
   const urlInputRef = useRef<HTMLInputElement | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Percentage (22..78) allocated to the RequestPane inside the split container.
   const [splitPercent, setSplitPercent] = useState(52);
   const [dragging, setDragging] = useState(false);
 
@@ -73,7 +75,10 @@ export function App() {
       }
 
       const lower = e.key.toLowerCase();
-      if (lower === "e" && e.shiftKey) {
+      if (lower === "k" && !e.shiftKey) {
+        e.preventDefault();
+        toggleCommandPalette();
+      } else if (lower === "e" && e.shiftKey) {
         e.preventDefault();
         openEnvModal("environments");
       } else if (lower === "s" && !e.shiftKey) {
@@ -104,6 +109,7 @@ export function App() {
     openEnvModal,
     saveActiveTab,
     sendActiveRequest,
+    toggleCommandPalette,
     toggleSidebar,
   ]);
 
@@ -185,6 +191,7 @@ export function App() {
 
       {envModalOpen && <EnvironmentModal />}
       {importExportModalOpen && <ImportExportModal />}
+      {commandPaletteOpen && <CommandPalette />}
     </div>
   );
 }
