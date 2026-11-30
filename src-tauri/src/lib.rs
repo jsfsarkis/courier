@@ -2,6 +2,7 @@ pub mod http_client;
 pub mod models;
 pub mod storage;
 pub mod variables;
+pub mod workspace;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
