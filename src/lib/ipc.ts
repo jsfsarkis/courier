@@ -3,6 +3,13 @@ import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type { ImportedCollectionBundle } from "./converters/hoppscotch";
 import {
+  normalizeHistoryEntry,
+  normalizeRequestSpec,
+  normalizeScratchpadState,
+  normalizeWorkspaceDraftState,
+  normalizeWorkspaceSnapshot,
+} from "./normalize";
+import {
   createDefaultRequestSpec,
   type AppPersistentState,
   type AppTheme,
@@ -32,7 +39,8 @@ export async function sendHttpRequest(input: SendRequestInput): Promise<HistoryE
   if (!isTauriRuntime()) {
     throw new Error("HTTP execution requires the Tauri desktop runtime (`npm run tauri dev`).");
   }
-  return invoke<HistoryEntry>("send_http_request", { input });
+  const raw = await invoke<HistoryEntry>("send_http_request", { input });
+  return normalizeHistoryEntry(raw);
 }
 
 export async function getAppState(): Promise<AppPersistentState> {
@@ -177,11 +185,15 @@ export async function setActiveWorkspace(
   if (!isTauriRuntime()) {
     return null;
   }
-  return invoke<WorkspaceSnapshot | null>("set_active_workspace", { workspacePath });
+  const raw = await invoke<WorkspaceSnapshot | null>("set_active_workspace", {
+    workspacePath,
+  });
+  return raw ? normalizeWorkspaceSnapshot(raw) : null;
 }
 
 export async function reloadWorkspace(workspacePath: string): Promise<WorkspaceSnapshot> {
-  return invoke<WorkspaceSnapshot>("reload_workspace", { workspacePath });
+  const raw = await invoke<WorkspaceSnapshot>("reload_workspace", { workspacePath });
+  return normalizeWorkspaceSnapshot(raw);
 }
 
 export async function loadWorkspaceDrafts(
@@ -190,7 +202,10 @@ export async function loadWorkspaceDrafts(
   if (!isTauriRuntime()) {
     return { tabs: [], active_tab_id: null };
   }
-  return invoke<WorkspaceDraftState>("load_workspace_drafts", { workspacePath });
+  const raw = await invoke<WorkspaceDraftState>("load_workspace_drafts", {
+    workspacePath,
+  });
+  return normalizeWorkspaceDraftState(raw);
 }
 
 export async function saveWorkspaceDrafts(
@@ -207,7 +222,11 @@ export async function saveCollectionMetadata(
   workspacePath: string,
   meta: CollectionMeta,
 ): Promise<WorkspaceSnapshot> {
-  return invoke<WorkspaceSnapshot>("save_collection_metadata", { workspacePath, meta });
+  const raw = await invoke<WorkspaceSnapshot>("save_collection_metadata", {
+    workspacePath,
+    meta,
+  });
+  return normalizeWorkspaceSnapshot(raw);
 }
 
 export async function createWorkspaceFolder(
@@ -227,11 +246,12 @@ export async function saveFolderMetadata(
   folderRelPath: string,
   meta: CollectionMeta,
 ): Promise<WorkspaceSnapshot> {
-  return invoke<WorkspaceSnapshot>("save_folder_metadata", {
+  const raw = await invoke<WorkspaceSnapshot>("save_folder_metadata", {
     workspacePath,
     folderRelPath,
     meta,
   });
+  return normalizeWorkspaceSnapshot(raw);
 }
 
 export async function renameWorkspaceFolder(
@@ -259,12 +279,13 @@ export async function createWorkspaceRequest(
   name: string,
   method: string,
 ): Promise<RequestEntry> {
-  return invoke<RequestEntry>("create_workspace_request", {
+  const raw = await invoke<RequestEntry>("create_workspace_request", {
     workspacePath,
     folderRelPath,
     name,
     method,
   });
+  return { rel_path: raw.rel_path, spec: normalizeRequestSpec(raw.spec, "inherit") };
 }
 
 export async function saveWorkspaceRequest(
@@ -280,11 +301,12 @@ export async function renameWorkspaceRequest(
   relPath: string,
   newName: string,
 ): Promise<RequestEntry> {
-  return invoke<RequestEntry>("rename_workspace_request", {
+  const raw = await invoke<RequestEntry>("rename_workspace_request", {
     workspacePath,
     relPath,
     newName,
   });
+  return { rel_path: raw.rel_path, spec: normalizeRequestSpec(raw.spec, "inherit") };
 }
 
 export async function deleteWorkspaceRequest(
@@ -299,11 +321,12 @@ export async function importCollectionIntoWorkspace(
   targetSubfolder: string,
   bundle: ImportedCollectionBundle,
 ): Promise<WorkspaceSnapshot> {
-  return invoke<WorkspaceSnapshot>("import_collection_into_workspace", {
+  const raw = await invoke<WorkspaceSnapshot>("import_collection_into_workspace", {
     workspacePath,
     targetSubfolder,
     bundle,
   });
+  return normalizeWorkspaceSnapshot(raw);
 }
 
 export async function exportYamlBundleToFolder(
@@ -355,7 +378,7 @@ export async function loadScratchpad(): Promise<ScratchpadState> {
   if (!isTauriRuntime()) {
     const cached = localStorage.getItem(BROWSER_SCRATCHPAD_KEY);
     if (cached) {
-      return JSON.parse(cached) as ScratchpadState;
+      return normalizeScratchpadState(JSON.parse(cached) as ScratchpadState);
     }
     const id = crypto.randomUUID();
     return {
@@ -363,7 +386,8 @@ export async function loadScratchpad(): Promise<ScratchpadState> {
       active_tab_id: id,
     };
   }
-  return invoke<ScratchpadState>("load_scratchpad");
+  const raw = await invoke<ScratchpadState>("load_scratchpad");
+  return normalizeScratchpadState(raw);
 }
 
 export async function saveScratchpad(state: ScratchpadState): Promise<void> {
@@ -377,9 +401,12 @@ export async function saveScratchpad(state: ScratchpadState): Promise<void> {
 export async function listHistory(): Promise<HistoryEntry[]> {
   if (!isTauriRuntime()) {
     const cached = localStorage.getItem(BROWSER_HISTORY_KEY);
-    return cached ? (JSON.parse(cached) as HistoryEntry[]) : [];
+    return cached
+      ? (JSON.parse(cached) as HistoryEntry[]).map(normalizeHistoryEntry)
+      : [];
   }
-  return invoke<HistoryEntry[]>("list_history");
+  const raw = await invoke<HistoryEntry[]>("list_history");
+  return Array.isArray(raw) ? raw.map(normalizeHistoryEntry) : [];
 }
 
 export async function deleteHistoryEntry(id: string): Promise<HistoryEntry[]> {
@@ -388,7 +415,8 @@ export async function deleteHistoryEntry(id: string): Promise<HistoryEntry[]> {
     localStorage.setItem(BROWSER_HISTORY_KEY, JSON.stringify(next));
     return next;
   }
-  return invoke<HistoryEntry[]>("delete_history_entry", { id });
+  const raw = await invoke<HistoryEntry[]>("delete_history_entry", { id });
+  return Array.isArray(raw) ? raw.map(normalizeHistoryEntry) : [];
 }
 
 export async function clearHistory(): Promise<void> {
