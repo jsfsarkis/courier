@@ -5,6 +5,8 @@ import {
   createDefaultRequestSpec,
   type AppPersistentState,
   type CollectionMeta,
+  type EnvironmentBundle,
+  type EnvironmentFile,
   type FolderEntry,
   type HistoryEntry,
   type RequestEntry,
@@ -38,6 +40,85 @@ export async function getAppState(): Promise<AppPersistentState> {
     };
   }
   return invoke<AppPersistentState>("get_app_state");
+}
+
+export async function getEnvironmentBundle(
+  workspacePath: string | null,
+): Promise<EnvironmentBundle> {
+  if (!isTauriRuntime()) {
+    return {
+      active_environment: null,
+      environments: [],
+      resolved_variables: {},
+    };
+  }
+  return invoke<EnvironmentBundle>("get_environment_bundle", { workspacePath });
+}
+
+export async function setActiveEnvironment(
+  workspacePath: string | null,
+  envName: string | null,
+): Promise<EnvironmentBundle> {
+  if (!isTauriRuntime()) {
+    return {
+      active_environment: envName,
+      environments: [],
+      resolved_variables: {},
+    };
+  }
+  return invoke<EnvironmentBundle>("set_active_environment", {
+    workspacePath,
+    envName,
+  });
+}
+
+export async function saveEnvironment(
+  workspacePath: string | null,
+  previousName: string | null,
+  environment: EnvironmentFile,
+  selectAfterSave: boolean,
+): Promise<EnvironmentBundle> {
+  return invoke<EnvironmentBundle>("save_environment", {
+    workspacePath,
+    previousName,
+    environment,
+    selectAfterSave,
+  });
+}
+
+export async function deleteEnvironment(
+  workspacePath: string | null,
+  name: string,
+): Promise<EnvironmentBundle> {
+  return invoke<EnvironmentBundle>("delete_environment", {
+    workspacePath,
+    name,
+  });
+}
+
+export async function loadDotenvSecrets(
+  workspacePath: string | null,
+  envName: string | null,
+): Promise<Record<string, string>> {
+  if (!isTauriRuntime()) {
+    return {};
+  }
+  return invoke<Record<string, string>>("load_dotenv_secrets", {
+    workspacePath,
+    envName,
+  });
+}
+
+export async function saveDotenvSecrets(
+  workspacePath: string | null,
+  envName: string | null,
+  variablesMap: Record<string, string>,
+): Promise<EnvironmentBundle> {
+  return invoke<EnvironmentBundle>("save_dotenv_secrets", {
+    workspacePath,
+    envName,
+    variablesMap,
+  });
 }
 
 export async function setActiveWorkspace(

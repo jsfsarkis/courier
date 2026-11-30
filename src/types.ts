@@ -98,6 +98,18 @@ export interface EnvironmentFile {
   variables: Record<string, string>;
 }
 
+export interface ResolvedVariable {
+  value: string;
+  source: string;
+  is_secret: boolean;
+}
+
+export interface EnvironmentBundle {
+  active_environment: string | null;
+  environments: EnvironmentFile[];
+  resolved_variables: Record<string, ResolvedVariable>;
+}
+
 export interface RequestEntry {
   rel_path: string;
   spec: RequestSpec;
@@ -127,6 +139,7 @@ export interface AppPersistentState {
   active_workspace_path: string | null;
   active_environment: string | null;
   recent_workspaces: RecentWorkspace[];
+  active_env_by_workspace?: Record<string, string | null>;
 }
 
 export interface SendRequestInput {

@@ -4,11 +4,14 @@ import {
   clearHistory,
   createWorkspaceFolder,
   createWorkspaceRequest,
+  deleteEnvironment,
   deleteHistoryEntry,
   deleteWorkspaceFolder,
   deleteWorkspaceRequest,
   getAppState,
+  getEnvironmentBundle,
   listHistory,
+  loadDotenvSecrets,
   loadScratchpad,
   loadWorkspaceDrafts,
   pickWorkspaceDirectory,
@@ -16,11 +19,14 @@ import {
   renameWorkspaceFolder,
   renameWorkspaceRequest,
   saveCollectionMetadata,
+  saveDotenvSecrets,
+  saveEnvironment,
   saveFolderMetadata,
   saveScratchpad,
   saveWorkspaceDrafts,
   saveWorkspaceRequest,
   sendHttpRequest,
+  setActiveEnvironment,
   setActiveWorkspace,
 } from "../lib/ipc";
 import { parseDisplayUrl, syncPathParams } from "../lib/urlSync";
@@ -29,6 +35,8 @@ import {
   createDefaultRequestSpec,
   type AuthConfig,
   type CollectionMeta,
+  type EnvironmentBundle,
+  type EnvironmentFile,
   type HistoryEntry,
   type HttpMethod,
   type HttpResponseOutput,
@@ -45,6 +53,7 @@ import {
 
 export type SplitDirection = "horizontal" | "vertical";
 export type SidebarTab = "collection" | "history";
+export type EnvModalTab = "environments" | "secrets" | "effective";
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveFn: (() => Promise<void>) | null = null;
@@ -110,12 +119,22 @@ function makeFreshTab(isTeamWorkspace: boolean, overrides?: Partial<RequestSpec>
   };
 }
 
+const EMPTY_ENV_BUNDLE: EnvironmentBundle = {
+  active_environment: null,
+  environments: [],
+  resolved_variables: {},
+};
+
 interface AppStoreState {
   initialized: boolean;
   activeWorkspacePath: string | null;
   workspaceSnapshot: WorkspaceSnapshot | null;
   recentWorkspaces: RecentWorkspace[];
   sidebarTab: SidebarTab;
+
+  environmentBundle: EnvironmentBundle;
+  envModalOpen: boolean;
+  envModalTab: EnvModalTab;
 
   tabs: OpenTab[];
   activeTabId: string;
@@ -133,6 +152,21 @@ interface AppStoreState {
   openTeamFolderDialog: () => Promise<void>;
   reloadActiveWorkspace: () => Promise<void>;
   setSidebarTab: (tab: SidebarTab) => void;
+
+  openEnvModal: (initialTab?: EnvModalTab) => void;
+  closeEnvModal: () => void;
+  selectEnvironmentAction: (envName: string | null) => Promise<void>;
+  saveEnvironmentAction: (
+    previousName: string | null,
+    env: EnvironmentFile,
+    selectAfterSave: boolean,
+  ) => Promise<void>;
+  deleteEnvironmentAction: (name: string) => Promise<void>;
+  loadSecretsAction: (envName: string | null) => Promise<Record<string, string>>;
+  saveSecretsAction: (
+    envName: string | null,
+    variablesMap: Record<string, string>,
+  ) => Promise<void>;
 
   newTab: (initialSpec?: Partial<RequestSpec>) => void;
   closeTab: (tabId: string) => void;
@@ -196,6 +230,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   recentWorkspaces: [],
   sidebarTab: "collection",
 
+  environmentBundle: EMPTY_ENV_BUNDLE,
+  envModalOpen: false,
+  envModalTab: "environments",
+
   tabs: [{ id: initialTabId, relPath: null, savedSpec: null, spec: createDefaultRequestSpec() }],
   activeTabId: initialTabId,
   requestSubTabByTab: {},
@@ -233,7 +271,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     if (!workspacePath) {
       await setActiveWorkspace(null);
-      const scratchpad = await loadScratchpad();
+      const [scratchpad, envBundle] = await Promise.all([
+        loadScratchpad(),
+        getEnvironmentBundle(null),
+      ]);
       const tabs: OpenTab[] =
         scratchpad.tabs.length > 0
           ? scratchpad.tabs.map((t) => ({
@@ -251,6 +292,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       set({
         activeWorkspacePath: null,
         workspaceSnapshot: null,
+        environmentBundle: envBundle,
         tabs,
         activeTabId,
         sidebarTab: "history",
@@ -259,9 +301,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
 
     const snapshot = await setActiveWorkspace(workspacePath);
-    const [draftState, appState] = await Promise.all([
+    const [draftState, appState, envBundle] = await Promise.all([
       loadWorkspaceDrafts(workspacePath),
       getAppState(),
+      getEnvironmentBundle(workspacePath),
     ]);
 
     const diskByPath = new Map(
@@ -314,6 +357,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({
       activeWorkspacePath: workspacePath,
       workspaceSnapshot: snapshot,
+      environmentBundle: envBundle,
       recentWorkspaces: appState.recent_workspaces,
       tabs: reconciledTabs,
       activeTabId,
@@ -335,12 +379,14 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       return;
     }
 
-    const snapshot = await reloadWorkspace(activeWorkspacePath);
+    const [snapshot, envBundle] = await Promise.all([
+      reloadWorkspace(activeWorkspacePath),
+      getEnvironmentBundle(activeWorkspacePath),
+    ]);
     const diskByPath = new Map(
       snapshot.requests.map((r) => [r.rel_path, r.spec] as const),
     );
 
-    // Update clean tabs live from disk while preserving unsaved local drafts on dirty tabs.
     const nextTabs = tabs.map((tab) => {
       if (!tab.relPath) {
         return tab;
@@ -360,12 +406,56 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     set({
       workspaceSnapshot: snapshot,
+      environmentBundle: envBundle,
       tabs: nextTabs,
     });
     scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
   },
 
   setSidebarTab: (sidebarTab) => set({ sidebarTab }),
+
+  openEnvModal: (initialTab = "environments") =>
+    set({ envModalOpen: true, envModalTab: initialTab }),
+
+  closeEnvModal: () => set({ envModalOpen: false }),
+
+  selectEnvironmentAction: async (envName) => {
+    const { activeWorkspacePath } = get();
+    const bundle = await setActiveEnvironment(activeWorkspacePath, envName);
+    set({ environmentBundle: bundle });
+  },
+
+  saveEnvironmentAction: async (previousName, env, selectAfterSave) => {
+    const { activeWorkspacePath } = get();
+    const bundle = await saveEnvironment(
+      activeWorkspacePath,
+      previousName,
+      env,
+      selectAfterSave,
+    );
+    set({ environmentBundle: bundle });
+  },
+
+  deleteEnvironmentAction: async (name) => {
+    const { activeWorkspacePath } = get();
+    const bundle = await deleteEnvironment(activeWorkspacePath, name);
+    set({ environmentBundle: bundle });
+  },
+
+  loadSecretsAction: async (envName) => {
+    const { activeWorkspacePath } = get();
+    return loadDotenvSecrets(activeWorkspacePath, envName);
+  },
+
+  saveSecretsAction: async (envName, variablesMap) => {
+    const { activeWorkspacePath } = get();
+    const bundle = await saveDotenvSecrets(
+      activeWorkspacePath,
+      envName,
+      variablesMap,
+    );
+    set({ environmentBundle: bundle });
+  },
 
   newTab: (initialSpec) => {
     const { activeWorkspacePath, tabs } = get();
@@ -418,7 +508,6 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       return;
     }
 
-    // In Clean-Git mode, renaming inside a tab updates the local draft until `Mod+S` (or sidebar rename).
     const nextTabs = tabs.map((tab) =>
       tab.id === tabId ? { ...tab, spec: { ...tab.spec, name: trimmed } } : tab,
     );
@@ -677,7 +766,13 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set((s) => updateActiveTabSpec(s, (spec) => ({ ...spec, settings }))),
 
   sendActiveRequest: async () => {
-    const { tabs, activeTabId, sendingByTab, activeWorkspacePath } = get();
+    const {
+      tabs,
+      activeTabId,
+      sendingByTab,
+      activeWorkspacePath,
+      environmentBundle,
+    } = get();
     if (sendingByTab[activeTabId]) {
       return;
     }
@@ -695,7 +790,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       const entry = await sendHttpRequest({
         workspace_path: activeWorkspacePath ?? "scratchpad",
         parent_folder_path: parentFolderFromRelPath(activeTab.relPath),
-        active_environment: null,
+        active_environment: environmentBundle.active_environment,
         request: activeTab.spec,
       });
 
