@@ -1,15 +1,22 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::models::{AuthConfig, HistoryEntry, RequestSpec, ScratchpadState, ScratchpadTab};
+use crate::models::{
+    AppPersistentState, AuthConfig, HistoryEntry, RecentWorkspace, RequestSpec, ScratchpadState,
+    ScratchpadTab, WorkspaceDraftState,
+};
 
 pub const MAX_HISTORY_ENTRIES: usize = 100;
+const MAX_RECENT_WORKSPACES: usize = 15;
 
 const SCRATCHPAD_FILE: &str = "scratchpad.json";
 const HISTORY_FILE: &str = "history.json";
+const APP_STATE_FILE: &str = "app_state.json";
+const WORKSPACE_DRAFTS_FILE: &str = "workspace_drafts.json";
 
 pub fn default_scratchpad_state() -> ScratchpadState {
     let tab_id = Uuid::new_v4().to_string();
@@ -55,6 +62,79 @@ pub fn load_scratchpad_from_dir(data_dir: &Path) -> Result<ScratchpadState, Stri
 
 pub fn save_scratchpad_to_dir(data_dir: &Path, state: &ScratchpadState) -> Result<(), String> {
     write_json_atomic(data_dir, SCRATCHPAD_FILE, state)
+}
+
+pub fn load_app_state_from_dir(data_dir: &Path) -> Result<AppPersistentState, String> {
+    let path = data_dir.join(APP_STATE_FILE);
+    if !path.is_file() {
+        return Ok(AppPersistentState::default());
+    }
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed reading {}: {e}", path.display()))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Failed parsing {}: {e}", path.display()))
+}
+
+pub fn save_app_state_to_dir(data_dir: &Path, state: &AppPersistentState) -> Result<(), String> {
+    write_json_atomic(data_dir, APP_STATE_FILE, state)
+}
+
+/// Updates `active_workspace_path` (`None` for Scratchpad) and bumps Team Folders to the top of `recent_workspaces`.
+pub fn update_active_workspace_in_dir(
+    data_dir: &Path,
+    workspace_path: Option<(&str, &str)>,
+) -> Result<AppPersistentState, String> {
+    let mut state = load_app_state_from_dir(data_dir).unwrap_or_default();
+    match workspace_path {
+        None => {
+            state.active_workspace_path = None;
+        }
+        Some((path, name)) => {
+            state.active_workspace_path = Some(path.to_string());
+            state.recent_workspaces.retain(|w| w.path != path);
+            state.recent_workspaces.insert(
+                0,
+                RecentWorkspace {
+                    path: path.to_string(),
+                    name: name.to_string(),
+                },
+            );
+            if state.recent_workspaces.len() > MAX_RECENT_WORKSPACES {
+                state.recent_workspaces.truncate(MAX_RECENT_WORKSPACES);
+            }
+        }
+    }
+    save_app_state_to_dir(data_dir, &state)?;
+    Ok(state)
+}
+
+fn load_all_workspace_drafts(
+    data_dir: &Path,
+) -> Result<BTreeMap<String, WorkspaceDraftState>, String> {
+    let path = data_dir.join(WORKSPACE_DRAFTS_FILE);
+    if !path.is_file() {
+        return Ok(BTreeMap::new());
+    }
+    let raw = fs::read_to_string(&path)
+        .map_err(|e| format!("Failed reading {}: {e}", path.display()))?;
+    serde_json::from_str(&raw).map_err(|e| format!("Failed parsing {}: {e}", path.display()))
+}
+
+pub fn load_workspace_drafts_from_dir(
+    data_dir: &Path,
+    workspace_path: &str,
+) -> Result<WorkspaceDraftState, String> {
+    let all = load_all_workspace_drafts(data_dir)?;
+    Ok(all.get(workspace_path).cloned().unwrap_or_default())
+}
+
+pub fn save_workspace_drafts_to_dir(
+    data_dir: &Path,
+    workspace_path: &str,
+    draft_state: &WorkspaceDraftState,
+) -> Result<(), String> {
+    let mut all = load_all_workspace_drafts(data_dir).unwrap_or_default();
+    all.insert(workspace_path.to_string(), draft_state.clone());
+    write_json_atomic(data_dir, WORKSPACE_DRAFTS_FILE, &all)
 }
 
 pub fn load_history_from_dir(data_dir: &Path) -> Result<Vec<HistoryEntry>, String> {
@@ -108,7 +188,7 @@ fn write_json_atomic<T: Serialize>(data_dir: &Path, filename: &str, value: &T) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::HttpResponseOutput;
+    use crate::models::{HttpResponseOutput, WorkspaceTabDraft};
 
     fn make_temp_dir(label: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("courier_storage_{label}_{}", Uuid::new_v4()));
@@ -191,6 +271,48 @@ mod tests {
 
         clear_history_in_dir(&dir).unwrap();
         assert!(load_history_from_dir(&dir).unwrap().is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn workspace_recents_and_local_drafts_persist_per_workspace() {
+        let dir = make_temp_dir("ws_drafts");
+
+        update_active_workspace_in_dir(&dir, Some(("/tmp/team-a", "Team A"))).unwrap();
+        update_active_workspace_in_dir(&dir, Some(("/tmp/team-b", "Team B"))).unwrap();
+        let state = update_active_workspace_in_dir(&dir, Some(("/tmp/team-a", "Team A"))).unwrap();
+
+        assert_eq!(state.active_workspace_path.as_deref(), Some("/tmp/team-a"));
+        assert_eq!(state.recent_workspaces.len(), 2);
+        assert_eq!(state.recent_workspaces[0].path, "/tmp/team-a");
+        assert_eq!(state.recent_workspaces[1].path, "/tmp/team-b");
+
+        let drafts_a = WorkspaceDraftState {
+            tabs: vec![WorkspaceTabDraft {
+                id: "t1".into(),
+                rel_path: Some("curations/discover.yaml".into()),
+                draft_spec: RequestSpec {
+                    name: "Discover".into(),
+                    method: "GET".into(),
+                    url: "https://example.com/dirty".into(),
+                    ..Default::default()
+                },
+            }],
+            active_tab_id: Some("t1".into()),
+        };
+        save_workspace_drafts_to_dir(&dir, "/tmp/team-a", &drafts_a).unwrap();
+
+        assert_eq!(
+            load_workspace_drafts_from_dir(&dir, "/tmp/team-a").unwrap(),
+            drafts_a
+        );
+        assert!(
+            load_workspace_drafts_from_dir(&dir, "/tmp/team-b")
+                .unwrap()
+                .tabs
+                .is_empty()
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

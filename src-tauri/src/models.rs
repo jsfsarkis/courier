@@ -264,13 +264,13 @@ pub struct WorkspaceSnapshot {
     pub dotenv_variables: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentWorkspace {
     pub path: String,
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct AppPersistentState {
     pub active_workspace_path: Option<String>,
     pub active_environment: Option<String>,
@@ -315,6 +315,21 @@ pub struct ScratchpadTab {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct ScratchpadState {
     pub tabs: Vec<ScratchpadTab>,
+    pub active_tab_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WorkspaceTabDraft {
+    pub id: String,
+    /// Relative POSIX path of `<request>.yaml` (`None` for an unsaved ad-hoc tab).
+    pub rel_path: Option<String>,
+    /// Local draft edited in the UI without modifying `.yaml` on disk until `Mod+S`.
+    pub draft_spec: RequestSpec,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct WorkspaceDraftState {
+    pub tabs: Vec<WorkspaceTabDraft>,
     pub active_tab_id: Option<String>,
 }
 
