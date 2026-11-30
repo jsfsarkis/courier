@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import type { CollectionMeta } from "../types";
 import { AuthEditor } from "./AuthEditor";
 import { KeyValueTable } from "./KeyValueTable";
+import { MarkdownDocsEditor } from "./MarkdownDocsEditor";
 
 interface CollectionSettingsModalProps {
   title: string;
@@ -22,7 +23,7 @@ export function CollectionSettingsModal({
   onClose,
 }: CollectionSettingsModalProps) {
   const [draft, setDraft] = useState<CollectionMeta>(() => structuredClone(initialMeta));
-  const [tab, setTab] = useState<"auth" | "headers">("auth");
+  const [tab, setTab] = useState<"auth" | "headers" | "docs">("auth");
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
@@ -98,16 +99,32 @@ export function CollectionSettingsModal({
               <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-indigo-500" />
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("docs")}
+            className={`relative flex items-center gap-1.5 h-9 px-2.5 text-xs font-medium ${
+              tab === "docs" ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <span>Docs</span>
+            {draft.description.trim().length > 0 && (
+              <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+            )}
+            {tab === "docs" && (
+              <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-indigo-500" />
+            )}
+          </button>
         </div>
 
-        <div className="flex-1 min-h-64 overflow-y-auto">
-          {tab === "auth" ? (
+        <div className="flex-1 min-h-72 overflow-y-auto">
+          {tab === "auth" && (
             <AuthEditor
               auth={draft.auth}
               allowInherit={allowInheritAuth}
               onChange={(auth) => setDraft({ ...draft, auth })}
             />
-          ) : (
+          )}
+          {tab === "headers" && (
             <div className="space-y-2 p-4">
               <p className="text-[11px] text-zinc-500">
                 Active headers here cascade automatically to every child folder and request unless overridden.
@@ -117,6 +134,15 @@ export function CollectionSettingsModal({
                 onChange={(headers) => setDraft({ ...draft, headers })}
                 keyPlaceholder="Shared header"
                 valuePlaceholder="Value"
+              />
+            </div>
+          )}
+          {tab === "docs" && (
+            <div className="h-72">
+              <MarkdownDocsEditor
+                value={draft.description}
+                onChange={(description) => setDraft({ ...draft, description })}
+                placeholder="Shared collection/folder overview, base conventions, and auth instructions..."
               />
             </div>
           )}

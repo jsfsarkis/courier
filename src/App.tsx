@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EnvironmentModal } from "./components/EnvironmentModal";
 import { HistorySidebar } from "./components/HistorySidebar";
+import { ImportExportModal } from "./components/ImportExportModal";
 import { RequestPane } from "./components/RequestPane";
 import { ResponsePane } from "./components/ResponsePane";
 import { TabBar } from "./components/TabBar";
@@ -14,6 +15,7 @@ export function App() {
   const activeTabId = useAppStore((s) => s.activeTabId);
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const envModalOpen = useAppStore((s) => s.envModalOpen);
+  const importExportModalOpen = useAppStore((s) => s.importExportModalOpen);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
   const sendActiveRequest = useAppStore((s) => s.sendActiveRequest);
   const saveActiveTab = useAppStore((s) => s.saveActiveTab);
@@ -182,6 +184,7 @@ export function App() {
       </div>
 
       {envModalOpen && <EnvironmentModal />}
+      {importExportModalOpen && <ImportExportModal />}
     </div>
   );
 }

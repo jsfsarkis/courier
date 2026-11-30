@@ -315,6 +315,7 @@ export function EnvironmentModal() {
                   onChange={setEnvDraftRows}
                   keyPlaceholder="Variable name (e.g. url_listener)"
                   valuePlaceholder="Value"
+                  showDescriptions={false}
                 />
               </div>
 

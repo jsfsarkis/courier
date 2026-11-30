@@ -1,4 +1,7 @@
-import { useMemo, type RefObject } from "react";
+import { useMemo, useState, type RefObject } from "react";
+import { Check, FileText, Terminal } from "lucide-react";
+import { toCurlCommand } from "../lib/converters/curl";
+import { requestToMarkdownSpec } from "../lib/converters/markdownSpec";
 import {
   parentFolderFromRelPath,
   resolveInheritedContext,
@@ -9,6 +12,7 @@ import type { RequestSubTab } from "../types";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEditor } from "./BodyEditor";
 import { KeyValueTable } from "./KeyValueTable";
+import { MarkdownDocsEditor } from "./MarkdownDocsEditor";
 import { SettingsEditor } from "./SettingsEditor";
 import { UrlBar } from "./UrlBar";
 
@@ -24,12 +28,15 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
   const environmentBundle = useAppStore((s) => s.environmentBundle);
   const requestSubTabByTab = useAppStore((s) => s.requestSubTabByTab);
   const setRequestSubTab = useAppStore((s) => s.setRequestSubTab);
+  const setDescription = useAppStore((s) => s.setDescription);
   const setQueryParams = useAppStore((s) => s.setQueryParams);
   const setPathParams = useAppStore((s) => s.setPathParams);
   const setHeaders = useAppStore((s) => s.setHeaders);
   const setBody = useAppStore((s) => s.setBody);
   const setAuth = useAppStore((s) => s.setAuth);
   const setSettings = useAppStore((s) => s.setSettings);
+
+  const [copiedAction, setCopiedAction] = useState<"curl" | "md" | null>(null);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const { spec } = activeTab;
@@ -67,21 +74,33 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
           inheritedContext && inheritedContext.inheritedAuth.auth.type !== "none",
         )
       : spec.auth.type !== "none";
+  const hasDocs = spec.description.trim().length > 0;
 
   const navItems: { id: RequestSubTab; label: string; count?: number; dot?: boolean }[] = [
     { id: "params", label: "Params", count: activeParamCount },
     { id: "headers", label: "Headers", count: activeHeaderCount },
     { id: "body", label: "Body", dot: hasBody },
     { id: "auth", label: "Auth", dot: hasAuth },
+    { id: "docs", label: "Docs", dot: hasDocs },
     { id: "settings", label: "Settings" },
   ];
+
+  const handleQuickCopy = async (kind: "curl" | "md") => {
+    const text =
+      kind === "curl"
+        ? toCurlCommand(spec, resolvedVars)
+        : requestToMarkdownSpec(spec, inheritedContext);
+    await navigator.clipboard.writeText(text);
+    setCopiedAction(kind);
+    setTimeout(() => setCopiedAction(null), 1400);
+  };
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-zinc-950">
       <UrlBar urlInputRef={urlInputRef} variableAnalysis={variableAnalysis} />
 
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-3">
-        <div className="flex items-center gap-1">
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-3 gap-2">
+        <div className="flex items-center gap-0.5 overflow-x-auto no-scrollbar">
           {navItems.map((item) => {
             const isCurrent = subTab === item.id;
             return (
@@ -89,7 +108,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
                 key={item.id}
                 type="button"
                 onClick={() => setRequestSubTab(activeTab.id, item.id)}
-                className={`relative flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium transition-colors ${
+                className={`relative flex h-9 shrink-0 items-center gap-1.5 px-2.5 text-xs font-medium transition-colors ${
                   isCurrent ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
                 }`}
               >
@@ -110,14 +129,35 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
           })}
         </div>
 
-        {isTeamWorkspace && activeTab.relPath && (
-          <span
-            className="truncate max-w-52 font-mono text-[10px] text-zinc-500"
-            title={activeTab.relPath}
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => void handleQuickCopy("curl")}
+            title="Copy Request as cURL"
+            className="flex h-6 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
           >
-            {activeTab.relPath}
-          </span>
-        )}
+            {copiedAction === "curl" ? (
+              <Check className="h-3 w-3 text-emerald-400" />
+            ) : (
+              <Terminal className="h-3 w-3" />
+            )}
+            <span>cURL</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleQuickCopy("md")}
+            title="Copy as AI Markdown Spec (for coding agents & PRs)"
+            className="flex h-6 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            {copiedAction === "md" ? (
+              <Check className="h-3 w-3 text-emerald-400" />
+            ) : (
+              <FileText className="h-3 w-3" />
+            )}
+            <span>AI Spec</span>
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto">
@@ -205,6 +245,10 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
             inheritedPreview={inheritedContext?.inheritedAuth ?? null}
             onChange={setAuth}
           />
+        )}
+
+        {subTab === "docs" && (
+          <MarkdownDocsEditor value={spec.description} onChange={setDescription} />
         )}
 
         {subTab === "settings" && (

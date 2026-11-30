@@ -172,11 +172,12 @@ export function BodyEditor({ body, onChange }: BodyEditorProps) {
         {body.mode === "multipart" && (
           <div className="p-3">
             <div className="w-full border border-zinc-800/80 rounded-md overflow-hidden bg-zinc-900/30">
-              <div className="grid grid-cols-[32px_1fr_84px_1.4fr_32px] items-center border-b border-zinc-800/80 bg-zinc-900/70 px-1 py-1.5 text-[11px] font-medium text-zinc-500">
+              <div className="grid grid-cols-[32px_1fr_80px_1.3fr_1fr_32px] items-center border-b border-zinc-800/80 bg-zinc-900/70 px-1 py-1.5 text-[11px] font-medium text-zinc-500">
                 <span />
                 <span className="px-2">Field</span>
                 <span className="px-2 border-l border-zinc-800/80">Type</span>
                 <span className="px-2 border-l border-zinc-800/80">Value / File</span>
+                <span className="px-2 border-l border-zinc-800/80">Description</span>
                 <span />
               </div>
 
@@ -186,7 +187,7 @@ export function BodyEditor({ body, onChange }: BodyEditorProps) {
                   return (
                     <div
                       key={idx}
-                      className={`grid grid-cols-[32px_1fr_84px_1.4fr_32px] items-center px-1 text-xs hover:bg-zinc-900/50 ${
+                      className={`grid grid-cols-[32px_1fr_80px_1.3fr_1fr_32px] items-center px-1 text-xs hover:bg-zinc-900/50 ${
                         !row.active && !isGhost ? "opacity-50" : ""
                       }`}
                     >
@@ -263,6 +264,16 @@ export function BodyEditor({ body, onChange }: BodyEditorProps) {
                           />
                         )}
                       </div>
+
+                      <input
+                        type="text"
+                        placeholder={isGhost ? "Description..." : "Description"}
+                        value={row.description}
+                        onChange={(e) =>
+                          updateMultipartRow(idx, { description: e.target.value })
+                        }
+                        className="h-8 min-w-0 border-l border-zinc-800/60 bg-transparent px-2 text-xs text-zinc-400 placeholder:text-zinc-600 focus:text-zinc-200 focus:outline-none"
+                      />
 
                       <div className="flex items-center justify-center">
                         {!isGhost && (

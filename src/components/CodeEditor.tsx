@@ -1,12 +1,13 @@
 import { useMemo } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";
+import { markdown } from "@codemirror/lang-markdown";
 import { EditorView } from "@codemirror/view";
 
 interface CodeEditorProps {
   value: string;
   onChange?: (value: string) => void;
-  language?: "json" | "text";
+  language?: "json" | "markdown" | "text";
   readOnly?: boolean;
   placeholder?: string;
 }
@@ -30,7 +31,7 @@ const courierEditorTheme = EditorView.theme(
       backgroundColor: "rgba(39, 39, 42, 0.35)",
     },
     ".cm-content": {
-      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
       padding: "8px 0",
     },
   },
@@ -48,6 +49,8 @@ export function CodeEditor({
     const base = [EditorView.lineWrapping, courierEditorTheme];
     if (language === "json") {
       base.push(json());
+    } else if (language === "markdown") {
+      base.push(markdown());
     }
     return base;
   }, [language]);

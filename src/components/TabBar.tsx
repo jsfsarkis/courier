@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Columns2, Globe, KeyRound, PanelLeft, Plus, Rows2, X } from "lucide-react";
+import { ArrowDownUp, Columns2, Globe, KeyRound, PanelLeft, Plus, Rows2, X } from "lucide-react";
 import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
 import { useAppStore } from "../store/useAppStore";
@@ -17,6 +17,7 @@ export function TabBar() {
   const renameTab = useAppStore((s) => s.renameTab);
   const selectEnvironmentAction = useAppStore((s) => s.selectEnvironmentAction);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
+  const openImportExportModal = useAppStore((s) => s.openImportExportModal);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const toggleSplitDirection = useAppStore((s) => s.toggleSplitDirection);
 
@@ -181,6 +182,16 @@ export function TabBar() {
           {resolvedVarCount > 0 && (
             <span className="font-mono text-[10px] text-zinc-400">{resolvedVarCount}</span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => openImportExportModal("import")}
+          title="Import / Export (Hoppscotch, Postman, cURL, AI Markdown)"
+          className="flex h-7 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/80 px-2 text-xs text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+        >
+          <ArrowDownUp className="h-3 w-3 text-indigo-400" />
+          <span className="hidden xl:inline text-[11px]">Import / Export</span>
         </button>
       </div>
 

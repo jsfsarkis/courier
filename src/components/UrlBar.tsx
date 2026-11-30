@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { AlertTriangle, ArrowRight, Loader2, RotateCcw, Save, Send } from "lucide-react";
+import { isCurlCommand, parseCurlCommand } from "../lib/converters/curl";
 import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
 import { buildDisplayUrl } from "../lib/urlSync";
@@ -23,6 +24,7 @@ export function UrlBar({ urlInputRef, variableAnalysis }: UrlBarProps) {
   const saveActiveTab = useAppStore((s) => s.saveActiveTab);
   const revertActiveTab = useAppStore((s) => s.revertActiveTab);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
+  const applyImportedRequestToTab = useAppStore((s) => s.applyImportedRequestToTab);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const isSending = Boolean(sendingByTab[activeTab.id]);
@@ -68,10 +70,24 @@ export function UrlBar({ urlInputRef, variableAnalysis }: UrlBarProps) {
             type="text"
             spellCheck={false}
             autoComplete="off"
-            placeholder="<<base_url>>/v1/items/:id?page=1"
+            placeholder="<<base_url>>/v1/items/:id?page=1 (or paste cURL)"
             value={inputValue}
             onFocus={() => setFocusedText(computedDisplayUrl)}
             onBlur={() => setFocusedText(null)}
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData("text");
+              if (isCurlCommand(pasted)) {
+                try {
+                  const parsed = parseCurlCommand(pasted);
+                  e.preventDefault();
+                  setFocusedText(null);
+                  applyImportedRequestToTab(parsed);
+                  e.currentTarget.blur();
+                } catch {
+                  // Fall back to regular text paste if the cURL snippet is incomplete.
+                }
+              }
+            }}
             onChange={(e) => {
               const val = e.target.value;
               setFocusedText(val);

@@ -11,8 +11,11 @@ interface KeyValueTableProps {
   onChange: (items: KeyValueItem[]) => void;
   keyPlaceholder?: string;
   valuePlaceholder?: string;
-  /** Locks key editing for URL-driven `:path` parameters while allowing value/active edits. */
+  descriptionPlaceholder?: string;
+  /** Locks key editing for URL-driven `:path` parameters while allowing value/description edits. */
   readOnlyKeys?: boolean;
+  /** Shows the Phase 4 `Description` column (enabled by default on request/collection tables). */
+  showDescriptions?: boolean;
   /** Optional active variable map to surface inline unresolved-variable indicators. */
   resolvedVariables?: Record<string, ResolvedVariable>;
 }
@@ -22,7 +25,9 @@ export function KeyValueTable({
   onChange,
   keyPlaceholder = "Key",
   valuePlaceholder = "Value",
+  descriptionPlaceholder = "Description",
   readOnlyKeys = false,
+  showDescriptions = true,
   resolvedVariables,
 }: KeyValueTableProps) {
   const rows: KeyValueItem[] = readOnlyKeys
@@ -50,12 +55,21 @@ export function KeyValueTable({
     onChange(items.filter((_, idx) => idx !== index));
   };
 
+  const gridCols = showDescriptions
+    ? "grid-cols-[32px_1fr_1fr_1.1fr_32px]"
+    : "grid-cols-[32px_1fr_1fr_32px]";
+
   return (
     <div className="w-full border border-zinc-800/80 rounded-md overflow-hidden bg-zinc-900/30">
-      <div className="grid grid-cols-[32px_1fr_1fr_32px] items-center border-b border-zinc-800/80 bg-zinc-900/70 px-1 py-1.5 text-[11px] font-medium text-zinc-500">
+      <div
+        className={`grid ${gridCols} items-center border-b border-zinc-800/80 bg-zinc-900/70 px-1 py-1.5 text-[11px] font-medium text-zinc-500`}
+      >
         <span />
         <span className="px-2">Key</span>
         <span className="px-2 border-l border-zinc-800/80">Value</span>
+        {showDescriptions && (
+          <span className="px-2 border-l border-zinc-800/80">Description</span>
+        )}
         <span />
       </div>
 
@@ -77,7 +91,7 @@ export function KeyValueTable({
           return (
             <div
               key={readOnlyKeys ? row.key : idx}
-              className={`grid grid-cols-[32px_1fr_1fr_32px] items-center px-1 text-xs transition-colors hover:bg-zinc-900/50 ${
+              className={`grid ${gridCols} items-center px-1 text-xs transition-colors hover:bg-zinc-900/50 ${
                 !row.active && !isGhost ? "opacity-50" : ""
               }`}
             >
@@ -103,7 +117,7 @@ export function KeyValueTable({
                   placeholder={isGhost ? `${keyPlaceholder}...` : keyPlaceholder}
                   value={row.key}
                   onChange={(e) => updateRow(idx, { key: e.target.value })}
-                  className="h-7 bg-transparent px-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+                  className="h-7 min-w-0 bg-transparent px-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
                 />
               )}
 
@@ -130,6 +144,16 @@ export function KeyValueTable({
                   </span>
                 )}
               </div>
+
+              {showDescriptions && (
+                <input
+                  type="text"
+                  placeholder={isGhost ? `${descriptionPlaceholder}...` : descriptionPlaceholder}
+                  value={row.description}
+                  onChange={(e) => updateRow(idx, { description: e.target.value })}
+                  className="h-7 min-w-0 border-l border-zinc-800/60 bg-transparent px-2 text-xs text-zinc-400 placeholder:text-zinc-600 focus:text-zinc-200 focus:outline-none"
+                />
+              )}
 
               <div className="flex items-center justify-center">
                 {!isGhost && !readOnlyKeys && (
