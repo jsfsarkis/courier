@@ -1,0 +1,118 @@
+import { Trash2 } from "lucide-react";
+import { createEmptyKeyValueItem, type KeyValueItem } from "../types";
+
+interface KeyValueTableProps {
+  items: KeyValueItem[];
+  onChange: (items: KeyValueItem[]) => void;
+  keyPlaceholder?: string;
+  valuePlaceholder?: string;
+  /** Locks key editing for URL-driven `:path` parameters while allowing value/active edits. */
+  readOnlyKeys?: boolean;
+}
+
+export function KeyValueTable({
+  items,
+  onChange,
+  keyPlaceholder = "Key",
+  valuePlaceholder = "Value",
+  readOnlyKeys = false,
+}: KeyValueTableProps) {
+  // Append a trailing empty draft row on standard tables so users can type without clicking "+".
+  const rows: KeyValueItem[] = readOnlyKeys
+    ? items
+    : [...items, createEmptyKeyValueItem()];
+
+  const updateRow = (index: number, patch: Partial<KeyValueItem>) => {
+    if (!readOnlyKeys && index === items.length) {
+      const created: KeyValueItem = {
+        ...createEmptyKeyValueItem(),
+        ...patch,
+        active: patch.active ?? true,
+      };
+      onChange([...items, created]);
+      return;
+    }
+
+    const next = items.map((item, idx) =>
+      idx === index ? { ...item, ...patch } : item,
+    );
+    onChange(next);
+  };
+
+  const deleteRow = (index: number) => {
+    onChange(items.filter((_, idx) => idx !== index));
+  };
+
+  return (
+    <div className="w-full border border-zinc-800/80 rounded-md overflow-hidden bg-zinc-900/30">
+      <div className="grid grid-cols-[32px_1fr_1fr_32px] items-center border-b border-zinc-800/80 bg-zinc-900/70 px-1 py-1.5 text-[11px] font-medium text-zinc-500">
+        <span />
+        <span className="px-2">Key</span>
+        <span className="px-2 border-l border-zinc-800/80">Value</span>
+        <span />
+      </div>
+
+      <div className="divide-y divide-zinc-800/60">
+        {rows.map((row, idx) => {
+          const isGhost = !readOnlyKeys && idx === items.length;
+          return (
+            <div
+              key={readOnlyKeys ? row.key : idx}
+              className={`grid grid-cols-[32px_1fr_1fr_32px] items-center px-1 text-xs transition-colors hover:bg-zinc-900/50 ${
+                !row.active && !isGhost ? "opacity-50" : ""
+              }`}
+            >
+              <div className="flex items-center justify-center">
+                {!isGhost && (
+                  <input
+                    type="checkbox"
+                    checked={row.active}
+                    onChange={(e) => updateRow(idx, { active: e.target.checked })}
+                    className="h-3.5 w-3.5 rounded border-zinc-700 bg-zinc-900 accent-indigo-500 cursor-pointer"
+                  />
+                )}
+              </div>
+
+              {readOnlyKeys ? (
+                <div className="px-2 py-1.5 font-mono text-xs text-indigo-300 truncate">
+                  :{row.key}
+                </div>
+              ) : (
+                <input
+                  type="text"
+                  spellCheck={false}
+                  placeholder={isGhost ? `${keyPlaceholder}...` : keyPlaceholder}
+                  value={row.key}
+                  onChange={(e) => updateRow(idx, { key: e.target.value })}
+                  className="h-7 bg-transparent px-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+                />
+              )}
+
+              <input
+                type="text"
+                spellCheck={false}
+                placeholder={isGhost ? `${valuePlaceholder}...` : valuePlaceholder}
+                value={row.value}
+                onChange={(e) => updateRow(idx, { value: e.target.value })}
+                className="h-7 border-l border-zinc-800/60 bg-transparent px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+              />
+
+              <div className="flex items-center justify-center">
+                {!isGhost && !readOnlyKeys && (
+                  <button
+                    type="button"
+                    onClick={() => deleteRow(idx)}
+                    title="Delete Row"
+                    className="rounded p-1 text-zinc-600 transition-colors hover:bg-zinc-800 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

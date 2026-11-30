@@ -1,0 +1,143 @@
+import { useState } from "react";
+import { Columns2, PanelLeft, Plus, Rows2, X } from "lucide-react";
+import { getMethodTextColor } from "../lib/methodColors";
+import { useAppStore } from "../store/useAppStore";
+
+export function TabBar() {
+  const tabs = useAppStore((s) => s.tabs);
+  const activeTabId = useAppStore((s) => s.activeTabId);
+  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const splitDirection = useAppStore((s) => s.splitDirection);
+  const selectTab = useAppStore((s) => s.selectTab);
+  const newTab = useAppStore((s) => s.newTab);
+  const closeTab = useAppStore((s) => s.closeTab);
+  const renameTab = useAppStore((s) => s.renameTab);
+  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const toggleSplitDirection = useAppStore((s) => s.toggleSplitDirection);
+
+  const [editingTabId, setEditingTabId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState("");
+
+  const startRename = (tabId: string, currentName: string) => {
+    setEditingTabId(tabId);
+    setDraftName(currentName);
+  };
+
+  const commitRename = (tabId: string) => {
+    renameTab(tabId, draftName);
+    setEditingTabId(null);
+  };
+
+  return (
+    <div className="flex h-9 shrink-0 items-center border-b border-zinc-800/90 bg-zinc-950 px-1.5 gap-1">
+      <button
+        type="button"
+        onClick={toggleSidebar}
+        title="Toggle History Sidebar (Cmd/Ctrl+B)"
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100 ${
+          sidebarOpen ? "bg-zinc-900 text-zinc-200" : ""
+        }`}
+      >
+        <PanelLeft className="h-3.5 w-3.5" />
+      </button>
+
+      <div className="h-4 w-px bg-zinc-800/80 mx-0.5 shrink-0" />
+
+      <div className="flex flex-1 items-center overflow-x-auto no-scrollbar gap-0.5">
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeTabId;
+          const isEditing = editingTabId === tab.id;
+
+          return (
+            <div
+              key={tab.id}
+              onClick={() => selectTab(tab.id)}
+              onAuxClick={(e) => {
+                if (e.button === 1) {
+                  e.preventDefault();
+                  closeTab(tab.id);
+                }
+              }}
+              onDoubleClick={() => startRename(tab.id, tab.spec.name)}
+              className={`group relative flex h-7 max-w-52 min-w-32 cursor-pointer items-center gap-2 rounded px-2.5 text-xs transition-colors ${
+                isActive
+                  ? "bg-zinc-900 text-zinc-100 ring-1 ring-zinc-800"
+                  : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
+              }`}
+            >
+              <span
+                className={`font-mono text-[10px] font-semibold tracking-tight shrink-0 ${getMethodTextColor(
+                  tab.spec.method,
+                )}`}
+              >
+                {tab.spec.method}
+              </span>
+
+              {isEditing ? (
+                <input
+                  autoFocus
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  onBlur={() => commitRename(tab.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      commitRename(tab.id);
+                    } else if (e.key === "Escape") {
+                      setEditingTabId(null);
+                    }
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="w-full bg-zinc-950 px-1 py-0.5 text-xs text-zinc-100 rounded ring-1 ring-indigo-500 focus:outline-none"
+                />
+              ) : (
+                <span className="truncate flex-1" title={`${tab.spec.name} (double-click to rename)`}>
+                  {tab.spec.name || "Untitled Request"}
+                </span>
+              )}
+
+              <button
+                type="button"
+                title="Close Tab (Cmd/Ctrl+W)"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeTab(tab.id);
+                }}
+                className={`rounded p-0.5 text-zinc-500 transition-opacity hover:bg-zinc-800 hover:text-zinc-200 ${
+                  isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                }`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => newTab()}
+          title="New Request Tab (Cmd/Ctrl+T)"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        onClick={toggleSplitDirection}
+        title={
+          splitDirection === "horizontal"
+            ? "Switch to Stacked Request/Response Layout"
+            : "Switch to Side-by-Side Request/Response Layout"
+        }
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100"
+      >
+        {splitDirection === "horizontal" ? (
+          <Rows2 className="h-3.5 w-3.5" />
+        ) : (
+          <Columns2 className="h-3.5 w-3.5" />
+        )}
+      </button>
+    </div>
+  );
+}
