@@ -1,10 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import {
   createDefaultRequestSpec,
+  type AppPersistentState,
+  type CollectionMeta,
+  type FolderEntry,
   type HistoryEntry,
+  type RequestEntry,
+  type RequestSpec,
   type ScratchpadState,
   type SendRequestInput,
+  type WorkspaceDraftState,
+  type WorkspaceSnapshot,
 } from "../types";
 
 const BROWSER_SCRATCHPAD_KEY = "courier.scratchpad.v1";
@@ -19,6 +27,140 @@ export async function sendHttpRequest(input: SendRequestInput): Promise<HistoryE
     throw new Error("HTTP execution requires the Tauri desktop runtime (`npm run tauri dev`).");
   }
   return invoke<HistoryEntry>("send_http_request", { input });
+}
+
+export async function getAppState(): Promise<AppPersistentState> {
+  if (!isTauriRuntime()) {
+    return {
+      active_workspace_path: null,
+      active_environment: null,
+      recent_workspaces: [],
+    };
+  }
+  return invoke<AppPersistentState>("get_app_state");
+}
+
+export async function setActiveWorkspace(
+  workspacePath: string | null,
+): Promise<WorkspaceSnapshot | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  return invoke<WorkspaceSnapshot | null>("set_active_workspace", { workspacePath });
+}
+
+export async function reloadWorkspace(workspacePath: string): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>("reload_workspace", { workspacePath });
+}
+
+export async function loadWorkspaceDrafts(
+  workspacePath: string,
+): Promise<WorkspaceDraftState> {
+  if (!isTauriRuntime()) {
+    return { tabs: [], active_tab_id: null };
+  }
+  return invoke<WorkspaceDraftState>("load_workspace_drafts", { workspacePath });
+}
+
+export async function saveWorkspaceDrafts(
+  workspacePath: string,
+  state: WorkspaceDraftState,
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  await invoke("save_workspace_drafts", { workspacePath, state });
+}
+
+export async function saveCollectionMetadata(
+  workspacePath: string,
+  meta: CollectionMeta,
+): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>("save_collection_metadata", { workspacePath, meta });
+}
+
+export async function createWorkspaceFolder(
+  workspacePath: string,
+  parentRelPath: string,
+  name: string,
+): Promise<FolderEntry> {
+  return invoke<FolderEntry>("create_workspace_folder", {
+    workspacePath,
+    parentRelPath,
+    name,
+  });
+}
+
+export async function saveFolderMetadata(
+  workspacePath: string,
+  folderRelPath: string,
+  meta: CollectionMeta,
+): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>("save_folder_metadata", {
+    workspacePath,
+    folderRelPath,
+    meta,
+  });
+}
+
+export async function renameWorkspaceFolder(
+  workspacePath: string,
+  folderRelPath: string,
+  newName: string,
+): Promise<string> {
+  return invoke<string>("rename_workspace_folder", {
+    workspacePath,
+    folderRelPath,
+    newName,
+  });
+}
+
+export async function deleteWorkspaceFolder(
+  workspacePath: string,
+  folderRelPath: string,
+): Promise<void> {
+  await invoke("delete_workspace_folder", { workspacePath, folderRelPath });
+}
+
+export async function createWorkspaceRequest(
+  workspacePath: string,
+  folderRelPath: string,
+  name: string,
+  method: string,
+): Promise<RequestEntry> {
+  return invoke<RequestEntry>("create_workspace_request", {
+    workspacePath,
+    folderRelPath,
+    name,
+    method,
+  });
+}
+
+export async function saveWorkspaceRequest(
+  workspacePath: string,
+  relPath: string,
+  spec: RequestSpec,
+): Promise<void> {
+  await invoke("save_workspace_request", { workspacePath, relPath, spec });
+}
+
+export async function renameWorkspaceRequest(
+  workspacePath: string,
+  relPath: string,
+  newName: string,
+): Promise<RequestEntry> {
+  return invoke<RequestEntry>("rename_workspace_request", {
+    workspacePath,
+    relPath,
+    newName,
+  });
+}
+
+export async function deleteWorkspaceRequest(
+  workspacePath: string,
+  relPath: string,
+): Promise<void> {
+  await invoke("delete_workspace_request", { workspacePath, relPath });
 }
 
 export async function loadScratchpad(): Promise<ScratchpadState> {
@@ -78,4 +220,28 @@ export async function pickFileForUpload(): Promise<string | null> {
     directory: false,
   });
   return typeof selected === "string" ? selected : null;
+}
+
+export async function pickWorkspaceDirectory(): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  const selected = await open({
+    multiple: false,
+    directory: true,
+    title: "Open or Create Courier YAML Workspace Folder",
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export async function onWorkspaceFilesChanged(
+  handler: (workspacePath: string) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) {
+    return () => {};
+  }
+  const unlisten = await listen<string>("workspace:files-changed", (event) => {
+    handler(event.payload);
+  });
+  return unlisten;
 }

@@ -85,6 +85,50 @@ export interface RequestSpec {
   examples: SavedExample[];
 }
 
+export interface CollectionMeta {
+  name: string;
+  description: string;
+  auth: AuthConfig;
+  headers: KeyValueItem[];
+  order: string[];
+}
+
+export interface EnvironmentFile {
+  name: string;
+  variables: Record<string, string>;
+}
+
+export interface RequestEntry {
+  rel_path: string;
+  spec: RequestSpec;
+}
+
+export interface FolderEntry {
+  rel_path: string;
+  meta: CollectionMeta;
+}
+
+export interface WorkspaceSnapshot {
+  root_path: string;
+  is_scratchpad: boolean;
+  collection: CollectionMeta;
+  folders: FolderEntry[];
+  requests: RequestEntry[];
+  environments: EnvironmentFile[];
+  dotenv_variables: Record<string, string>;
+}
+
+export interface RecentWorkspace {
+  path: string;
+  name: string;
+}
+
+export interface AppPersistentState {
+  active_workspace_path: string | null;
+  active_environment: string | null;
+  recent_workspaces: RecentWorkspace[];
+}
+
 export interface SendRequestInput {
   workspace_path: string;
   parent_folder_path: string;
@@ -120,6 +164,28 @@ export interface ScratchpadState {
   active_tab_id: string | null;
 }
 
+export interface WorkspaceTabDraft {
+  id: string;
+  rel_path: string | null;
+  draft_spec: RequestSpec;
+}
+
+export interface WorkspaceDraftState {
+  tabs: WorkspaceTabDraft[];
+  active_tab_id: string | null;
+}
+
+/**
+ * Unified UI tab model supporting both auto-saved Scratchpad tabs (`relPath: null`)
+ * and Clean-Git Team Workspace tabs (`relPath` + `savedSpec` compared against live `spec`).
+ */
+export interface OpenTab {
+  id: string;
+  relPath: string | null;
+  savedSpec: RequestSpec | null;
+  spec: RequestSpec;
+}
+
 export function createEmptyKeyValueItem(): KeyValueItem {
   return {
     key: "",
@@ -139,21 +205,25 @@ export function createEmptyMultipartField(): MultipartField {
   };
 }
 
+export function createDefaultAuthConfig(type: AuthType = "none"): AuthConfig {
+  return {
+    type,
+    token: "",
+    username: "",
+    password: "",
+    key_name: "",
+    key_value: "",
+    add_to: "header",
+  };
+}
+
 export function createDefaultRequestSpec(overrides?: Partial<RequestSpec>): RequestSpec {
   return {
     name: "Untitled Request",
     method: "GET",
     url: "",
     description: "",
-    auth: {
-      type: "none",
-      token: "",
-      username: "",
-      password: "",
-      key_name: "",
-      key_value: "",
-      add_to: "header",
-    },
+    auth: createDefaultAuthConfig("none"),
     path_params: [],
     query_params: [],
     headers: [],

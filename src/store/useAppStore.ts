@@ -1,47 +1,123 @@
 import { create } from "zustand";
+import { areRequestSpecsEqual, parentFolderFromRelPath } from "../lib/inheritance";
 import {
   clearHistory,
+  createWorkspaceFolder,
+  createWorkspaceRequest,
   deleteHistoryEntry,
+  deleteWorkspaceFolder,
+  deleteWorkspaceRequest,
+  getAppState,
   listHistory,
   loadScratchpad,
+  loadWorkspaceDrafts,
+  pickWorkspaceDirectory,
+  reloadWorkspace,
+  renameWorkspaceFolder,
+  renameWorkspaceRequest,
+  saveCollectionMetadata,
+  saveFolderMetadata,
   saveScratchpad,
+  saveWorkspaceDrafts,
+  saveWorkspaceRequest,
   sendHttpRequest,
+  setActiveWorkspace,
 } from "../lib/ipc";
 import { parseDisplayUrl, syncPathParams } from "../lib/urlSync";
 import {
+  createDefaultAuthConfig,
   createDefaultRequestSpec,
   type AuthConfig,
+  type CollectionMeta,
   type HistoryEntry,
   type HttpMethod,
   type HttpResponseOutput,
   type KeyValueItem,
+  type OpenTab,
+  type RecentWorkspace,
   type RequestBody,
   type RequestSettings,
   type RequestSpec,
   type RequestSubTab,
   type ResponseSubTab,
-  type ScratchpadTab,
+  type WorkspaceSnapshot,
 } from "../types";
 
 export type SplitDirection = "horizontal" | "vertical";
+export type SidebarTab = "collection" | "history";
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingSaveFn: (() => Promise<void>) | null = null;
 
-function scheduleScratchpadPersist(tabs: ScratchpadTab[], activeTabId: string) {
+function flushPendingSave(): Promise<void> {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (pendingSaveFn) {
+    const fn = pendingSaveFn;
+    pendingSaveFn = null;
+    return fn();
+  }
+  return Promise.resolve();
+}
+
+function scheduleTabsPersist(
+  workspacePath: string | null,
+  tabs: OpenTab[],
+  activeTabId: string,
+) {
   if (saveTimer) {
     clearTimeout(saveTimer);
   }
+  pendingSaveFn = async () => {
+    if (workspacePath) {
+      await saveWorkspaceDrafts(workspacePath, {
+        tabs: tabs.map((t) => ({
+          id: t.id,
+          rel_path: t.relPath,
+          draft_spec: t.spec,
+        })),
+        active_tab_id: activeTabId,
+      });
+    } else {
+      await saveScratchpad({
+        tabs: tabs.map((t) => ({ id: t.id, spec: t.spec })),
+        active_tab_id: activeTabId,
+      });
+    }
+  };
+
   saveTimer = setTimeout(() => {
-    void saveScratchpad({
-      tabs,
-      active_tab_id: activeTabId,
-    });
+    const fn = pendingSaveFn;
+    pendingSaveFn = null;
+    saveTimer = null;
+    if (fn) {
+      void fn();
+    }
   }, 250);
+}
+
+function makeFreshTab(isTeamWorkspace: boolean, overrides?: Partial<RequestSpec>): OpenTab {
+  return {
+    id: crypto.randomUUID(),
+    relPath: null,
+    savedSpec: null,
+    spec: createDefaultRequestSpec({
+      auth: createDefaultAuthConfig(isTeamWorkspace ? "inherit" : "none"),
+      ...overrides,
+    }),
+  };
 }
 
 interface AppStoreState {
   initialized: boolean;
-  tabs: ScratchpadTab[];
+  activeWorkspacePath: string | null;
+  workspaceSnapshot: WorkspaceSnapshot | null;
+  recentWorkspaces: RecentWorkspace[];
+  sidebarTab: SidebarTab;
+
+  tabs: OpenTab[];
   activeTabId: string;
   requestSubTabByTab: Record<string, RequestSubTab>;
   responseSubTabByTab: Record<string, ResponseSubTab>;
@@ -53,10 +129,31 @@ interface AppStoreState {
   splitDirection: SplitDirection;
 
   hydrate: () => Promise<void>;
+  switchWorkspace: (workspacePath: string | null) => Promise<void>;
+  openTeamFolderDialog: () => Promise<void>;
+  reloadActiveWorkspace: () => Promise<void>;
+  setSidebarTab: (tab: SidebarTab) => void;
+
   newTab: (initialSpec?: Partial<RequestSpec>) => void;
   closeTab: (tabId: string) => void;
   selectTab: (tabId: string) => void;
-  renameTab: (tabId: string, name: string) => void;
+  renameTab: (tabId: string, name: string) => Promise<void>;
+  openWorkspaceRequest: (relPath: string) => void;
+  saveActiveTab: (targetFolderRelPath?: string) => Promise<void>;
+  revertActiveTab: () => void;
+
+  createFolderAction: (parentRelPath: string, name: string) => Promise<void>;
+  renameFolderAction: (folderRelPath: string, newName: string) => Promise<void>;
+  deleteFolderAction: (folderRelPath: string) => Promise<void>;
+  createRequestAction: (
+    folderRelPath: string,
+    name: string,
+    method?: HttpMethod,
+  ) => Promise<void>;
+  renameRequestAction: (relPath: string, newName: string) => Promise<void>;
+  deleteRequestAction: (relPath: string) => Promise<void>;
+  saveCollectionMetaAction: (meta: CollectionMeta) => Promise<void>;
+  saveFolderMetaAction: (folderRelPath: string, meta: CollectionMeta) => Promise<void>;
 
   setRequestSubTab: (tabId: string, subTab: RequestSubTab) => void;
   setResponseSubTab: (tabId: string, subTab: ResponseSubTab) => void;
@@ -86,7 +183,7 @@ function updateActiveTabSpec(
   const nextTabs = state.tabs.map((tab) =>
     tab.id === state.activeTabId ? { ...tab, spec: updater(tab.spec) } : tab,
   );
-  scheduleScratchpadPersist(nextTabs, state.activeTabId);
+  scheduleTabsPersist(state.activeWorkspacePath, nextTabs, state.activeTabId);
   return { tabs: nextTabs };
 }
 
@@ -94,7 +191,12 @@ const initialTabId = "initial-tab";
 
 export const useAppStore = create<AppStoreState>((set, get) => ({
   initialized: false,
-  tabs: [{ id: initialTabId, spec: createDefaultRequestSpec() }],
+  activeWorkspacePath: null,
+  workspaceSnapshot: null,
+  recentWorkspaces: [],
+  sidebarTab: "collection",
+
+  tabs: [{ id: initialTabId, relPath: null, savedSpec: null, spec: createDefaultRequestSpec() }],
   activeTabId: initialTabId,
   requestSubTabByTab: {},
   responseSubTabByTab: {},
@@ -106,48 +208,185 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   splitDirection: "horizontal",
 
   hydrate: async () => {
-    const [scratchpad, history] = await Promise.all([loadScratchpad(), listHistory()]);
-    const tabs =
-      scratchpad.tabs.length > 0
-        ? scratchpad.tabs
-        : [{ id: crypto.randomUUID(), spec: createDefaultRequestSpec() }];
-    const activeTabId =
-      scratchpad.active_tab_id && tabs.some((t) => t.id === scratchpad.active_tab_id)
-        ? scratchpad.active_tab_id
-        : tabs[0].id;
-
+    const [appState, history] = await Promise.all([getAppState(), listHistory()]);
     set({
-      initialized: true,
-      tabs,
-      activeTabId,
+      recentWorkspaces: appState.recent_workspaces,
       history,
     });
+
+    if (appState.active_workspace_path) {
+      try {
+        await get().switchWorkspace(appState.active_workspace_path);
+        set({ initialized: true });
+        return;
+      } catch {
+        // Fall back to Scratchpad if a previously open folder was moved or deleted externally.
+      }
+    }
+
+    await get().switchWorkspace(null);
+    set({ initialized: true });
   },
 
+  switchWorkspace: async (workspacePath) => {
+    await flushPendingSave();
+
+    if (!workspacePath) {
+      await setActiveWorkspace(null);
+      const scratchpad = await loadScratchpad();
+      const tabs: OpenTab[] =
+        scratchpad.tabs.length > 0
+          ? scratchpad.tabs.map((t) => ({
+              id: t.id,
+              relPath: null,
+              savedSpec: null,
+              spec: t.spec,
+            }))
+          : [makeFreshTab(false)];
+      const activeTabId =
+        scratchpad.active_tab_id && tabs.some((t) => t.id === scratchpad.active_tab_id)
+          ? scratchpad.active_tab_id
+          : tabs[0].id;
+
+      set({
+        activeWorkspacePath: null,
+        workspaceSnapshot: null,
+        tabs,
+        activeTabId,
+        sidebarTab: "history",
+      });
+      return;
+    }
+
+    const snapshot = await setActiveWorkspace(workspacePath);
+    const [draftState, appState] = await Promise.all([
+      loadWorkspaceDrafts(workspacePath),
+      getAppState(),
+    ]);
+
+    const diskByPath = new Map(
+      (snapshot?.requests ?? []).map((r) => [r.rel_path, r.spec] as const),
+    );
+
+    const reconciledTabs: OpenTab[] = [];
+    for (const draft of draftState.tabs) {
+      if (draft.rel_path) {
+        const saved = diskByPath.get(draft.rel_path);
+        if (!saved) {
+          continue;
+        }
+        reconciledTabs.push({
+          id: draft.id,
+          relPath: draft.rel_path,
+          savedSpec: structuredClone(saved),
+          spec: draft.draft_spec,
+        });
+      } else {
+        reconciledTabs.push({
+          id: draft.id,
+          relPath: null,
+          savedSpec: null,
+          spec: draft.draft_spec,
+        });
+      }
+    }
+
+    if (reconciledTabs.length === 0) {
+      const firstEntry = snapshot?.requests[0];
+      if (firstEntry) {
+        reconciledTabs.push({
+          id: crypto.randomUUID(),
+          relPath: firstEntry.rel_path,
+          savedSpec: structuredClone(firstEntry.spec),
+          spec: structuredClone(firstEntry.spec),
+        });
+      } else {
+        reconciledTabs.push(makeFreshTab(true));
+      }
+    }
+
+    const activeTabId =
+      draftState.active_tab_id &&
+      reconciledTabs.some((t) => t.id === draftState.active_tab_id)
+        ? draftState.active_tab_id
+        : reconciledTabs[0].id;
+
+    set({
+      activeWorkspacePath: workspacePath,
+      workspaceSnapshot: snapshot,
+      recentWorkspaces: appState.recent_workspaces,
+      tabs: reconciledTabs,
+      activeTabId,
+      sidebarTab: "collection",
+    });
+    scheduleTabsPersist(workspacePath, reconciledTabs, activeTabId);
+  },
+
+  openTeamFolderDialog: async () => {
+    const dir = await pickWorkspaceDirectory();
+    if (dir) {
+      await get().switchWorkspace(dir);
+    }
+  },
+
+  reloadActiveWorkspace: async () => {
+    const { activeWorkspacePath, tabs, activeTabId } = get();
+    if (!activeWorkspacePath) {
+      return;
+    }
+
+    const snapshot = await reloadWorkspace(activeWorkspacePath);
+    const diskByPath = new Map(
+      snapshot.requests.map((r) => [r.rel_path, r.spec] as const),
+    );
+
+    // Update clean tabs live from disk while preserving unsaved local drafts on dirty tabs.
+    const nextTabs = tabs.map((tab) => {
+      if (!tab.relPath) {
+        return tab;
+      }
+      const diskSpec = diskByPath.get(tab.relPath);
+      if (!diskSpec) {
+        return { ...tab, relPath: null, savedSpec: null };
+      }
+      const wasClean =
+        tab.savedSpec !== null && areRequestSpecsEqual(tab.spec, tab.savedSpec);
+      return {
+        ...tab,
+        savedSpec: structuredClone(diskSpec),
+        spec: wasClean ? structuredClone(diskSpec) : tab.spec,
+      };
+    });
+
+    set({
+      workspaceSnapshot: snapshot,
+      tabs: nextTabs,
+    });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
+  },
+
+  setSidebarTab: (sidebarTab) => set({ sidebarTab }),
+
   newTab: (initialSpec) => {
-    const id = crypto.randomUUID();
-    const nextTab: ScratchpadTab = {
-      id,
-      spec: createDefaultRequestSpec(initialSpec),
-    };
-    const nextTabs = [...get().tabs, nextTab];
-    set({ tabs: nextTabs, activeTabId: id });
-    scheduleScratchpadPersist(nextTabs, id);
+    const { activeWorkspacePath, tabs } = get();
+    const nextTab = makeFreshTab(Boolean(activeWorkspacePath), initialSpec);
+    const nextTabs = [...tabs, nextTab];
+    set({ tabs: nextTabs, activeTabId: nextTab.id });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, nextTab.id);
   },
 
   closeTab: (tabId) => {
-    const { tabs, activeTabId } = get();
+    const { tabs, activeTabId, activeWorkspacePath } = get();
     if (tabs.length <= 1) {
-      // Closing the last tab resets it to a fresh request rather than leaving zero tabs.
-      const freshId = crypto.randomUUID();
-      const freshTabs = [{ id: freshId, spec: createDefaultRequestSpec() }];
+      const fresh = makeFreshTab(Boolean(activeWorkspacePath));
+      const freshTabs = [fresh];
       set({
         tabs: freshTabs,
-        activeTabId: freshId,
+        activeTabId: fresh.id,
         responseByTab: {},
         errorByTab: {},
       });
-      scheduleScratchpadPersist(freshTabs, freshId);
+      scheduleTabsPersist(activeWorkspacePath, freshTabs, fresh.id);
       return;
     }
 
@@ -159,25 +398,231 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         : activeTabId;
 
     set({ tabs: nextTabs, activeTabId: nextActiveId });
-    scheduleScratchpadPersist(nextTabs, nextActiveId);
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, nextActiveId);
   },
 
   selectTab: (tabId) => {
-    const { tabs } = get();
+    const { tabs, activeWorkspacePath } = get();
     if (!tabs.some((t) => t.id === tabId)) {
       return;
     }
     set({ activeTabId: tabId });
-    scheduleScratchpadPersist(tabs, tabId);
+    scheduleTabsPersist(activeWorkspacePath, tabs, tabId);
   },
 
-  renameTab: (tabId, name) => {
+  renameTab: async (tabId, name) => {
     const trimmed = name.trim() || "Untitled Request";
-    const nextTabs = get().tabs.map((tab) =>
+    const { tabs, activeWorkspacePath, activeTabId } = get();
+    const target = tabs.find((t) => t.id === tabId);
+    if (!target) {
+      return;
+    }
+
+    // In Clean-Git mode, renaming inside a tab updates the local draft until `Mod+S` (or sidebar rename).
+    const nextTabs = tabs.map((tab) =>
       tab.id === tabId ? { ...tab, spec: { ...tab.spec, name: trimmed } } : tab,
     );
     set({ tabs: nextTabs });
-    scheduleScratchpadPersist(nextTabs, get().activeTabId);
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
+  },
+
+  openWorkspaceRequest: (relPath) => {
+    const { tabs, workspaceSnapshot, activeWorkspacePath } = get();
+    const existing = tabs.find((t) => t.relPath === relPath);
+    if (existing) {
+      set({ activeTabId: existing.id });
+      scheduleTabsPersist(activeWorkspacePath, tabs, existing.id);
+      return;
+    }
+
+    const entry = workspaceSnapshot?.requests.find((r) => r.rel_path === relPath);
+    if (!entry) {
+      return;
+    }
+
+    const created: OpenTab = {
+      id: crypto.randomUUID(),
+      relPath: entry.rel_path,
+      savedSpec: structuredClone(entry.spec),
+      spec: structuredClone(entry.spec),
+    };
+    const nextTabs = [...tabs, created];
+    set({ tabs: nextTabs, activeTabId: created.id });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, created.id);
+  },
+
+  saveActiveTab: async (targetFolderRelPath = "") => {
+    const { activeWorkspacePath, tabs, activeTabId } = get();
+    if (!activeWorkspacePath) {
+      return;
+    }
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    if (!activeTab) {
+      return;
+    }
+
+    let finalRelPath = activeTab.relPath;
+    if (!finalRelPath) {
+      const created = await createWorkspaceRequest(
+        activeWorkspacePath,
+        targetFolderRelPath,
+        activeTab.spec.name,
+        activeTab.spec.method,
+      );
+      finalRelPath = created.rel_path;
+    }
+
+    await saveWorkspaceRequest(activeWorkspacePath, finalRelPath, activeTab.spec);
+    const snapshot = await reloadWorkspace(activeWorkspacePath);
+
+    const savedClone = structuredClone(activeTab.spec);
+    const nextTabs = get().tabs.map((t) =>
+      t.id === activeTabId
+        ? { ...t, relPath: finalRelPath, savedSpec: savedClone, spec: savedClone }
+        : t,
+    );
+
+    set({
+      workspaceSnapshot: snapshot,
+      tabs: nextTabs,
+    });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
+  },
+
+  revertActiveTab: () => {
+    const { tabs, activeTabId, activeWorkspacePath } = get();
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    if (!activeTab?.savedSpec) {
+      return;
+    }
+    const nextTabs = tabs.map((t) =>
+      t.id === activeTabId ? { ...t, spec: structuredClone(activeTab.savedSpec!) } : t,
+    );
+    set({ tabs: nextTabs });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
+  },
+
+  createFolderAction: async (parentRelPath, name) => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) return;
+    await createWorkspaceFolder(activeWorkspacePath, parentRelPath, name);
+    await get().reloadActiveWorkspace();
+  },
+
+  renameFolderAction: async (folderRelPath, newName) => {
+    const { activeWorkspacePath, tabs, activeTabId } = get();
+    if (!activeWorkspacePath) return;
+    const newRelPath = await renameWorkspaceFolder(
+      activeWorkspacePath,
+      folderRelPath,
+      newName,
+    );
+    const oldPrefix = `${folderRelPath}/`;
+    const nextTabs = tabs.map((t) => {
+      if (t.relPath && t.relPath.startsWith(oldPrefix)) {
+        return {
+          ...t,
+          relPath: `${newRelPath}/${t.relPath.slice(oldPrefix.length)}`,
+        };
+      }
+      return t;
+    });
+    set({ tabs: nextTabs });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
+    await get().reloadActiveWorkspace();
+  },
+
+  deleteFolderAction: async (folderRelPath) => {
+    const { activeWorkspacePath, tabs, activeTabId } = get();
+    if (!activeWorkspacePath) return;
+    await deleteWorkspaceFolder(activeWorkspacePath, folderRelPath);
+    const prefix = `${folderRelPath}/`;
+    const remaining = tabs.filter((t) => !t.relPath || !t.relPath.startsWith(prefix));
+    const nextTabs = remaining.length > 0 ? remaining : [makeFreshTab(true)];
+    const nextActive = nextTabs.some((t) => t.id === activeTabId)
+      ? activeTabId
+      : nextTabs[0].id;
+    set({ tabs: nextTabs, activeTabId: nextActive });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, nextActive);
+    await get().reloadActiveWorkspace();
+  },
+
+  createRequestAction: async (folderRelPath, name, method = "GET") => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) return;
+    const created = await createWorkspaceRequest(
+      activeWorkspacePath,
+      folderRelPath,
+      name,
+      method,
+    );
+    const snapshot = await reloadWorkspace(activeWorkspacePath);
+    const newOpenTab: OpenTab = {
+      id: crypto.randomUUID(),
+      relPath: created.rel_path,
+      savedSpec: structuredClone(created.spec),
+      spec: structuredClone(created.spec),
+    };
+    const nextTabs = [...get().tabs, newOpenTab];
+    set({
+      workspaceSnapshot: snapshot,
+      tabs: nextTabs,
+      activeTabId: newOpenTab.id,
+    });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, newOpenTab.id);
+  },
+
+  renameRequestAction: async (relPath, newName) => {
+    const { activeWorkspacePath, tabs, activeTabId } = get();
+    if (!activeWorkspacePath) return;
+    const updated = await renameWorkspaceRequest(activeWorkspacePath, relPath, newName);
+    const nextTabs = tabs.map((t) =>
+      t.relPath === relPath
+        ? {
+            ...t,
+            relPath: updated.rel_path,
+            savedSpec: structuredClone(updated.spec),
+            spec: { ...t.spec, name: updated.spec.name },
+          }
+        : t,
+    );
+    set({ tabs: nextTabs });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, activeTabId);
+    await get().reloadActiveWorkspace();
+  },
+
+  deleteRequestAction: async (relPath) => {
+    const { activeWorkspacePath, tabs, activeTabId } = get();
+    if (!activeWorkspacePath) return;
+    await deleteWorkspaceRequest(activeWorkspacePath, relPath);
+    const remaining = tabs.filter((t) => t.relPath !== relPath);
+    const nextTabs = remaining.length > 0 ? remaining : [makeFreshTab(true)];
+    const nextActive = nextTabs.some((t) => t.id === activeTabId)
+      ? activeTabId
+      : nextTabs[0].id;
+    set({ tabs: nextTabs, activeTabId: nextActive });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, nextActive);
+    await get().reloadActiveWorkspace();
+  },
+
+  saveCollectionMetaAction: async (meta) => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) return;
+    const [snapshot, appState] = await Promise.all([
+      saveCollectionMetadata(activeWorkspacePath, meta),
+      getAppState(),
+    ]);
+    set({
+      workspaceSnapshot: snapshot,
+      recentWorkspaces: appState.recent_workspaces,
+    });
+  },
+
+  saveFolderMetaAction: async (folderRelPath, meta) => {
+    const { activeWorkspacePath } = get();
+    if (!activeWorkspacePath) return;
+    const snapshot = await saveFolderMetadata(activeWorkspacePath, folderRelPath, meta);
+    set({ workspaceSnapshot: snapshot });
   },
 
   setRequestSubTab: (tabId, subTab) =>
@@ -232,7 +677,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set((s) => updateActiveTabSpec(s, (spec) => ({ ...spec, settings }))),
 
   sendActiveRequest: async () => {
-    const { tabs, activeTabId, sendingByTab } = get();
+    const { tabs, activeTabId, sendingByTab, activeWorkspacePath } = get();
     if (sendingByTab[activeTabId]) {
       return;
     }
@@ -248,8 +693,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
     try {
       const entry = await sendHttpRequest({
-        workspace_path: "scratchpad",
-        parent_folder_path: "",
+        workspace_path: activeWorkspacePath ?? "scratchpad",
+        parent_folder_path: parentFolderFromRelPath(activeTab.relPath),
         active_environment: null,
         request: activeTab.spec,
       });
@@ -269,16 +714,20 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   openHistoryEntry: (entry) => {
+    const { activeWorkspacePath, tabs } = get();
     const id = crypto.randomUUID();
     const clonedSpec: RequestSpec = structuredClone(entry.request);
-    const nextTabs = [...get().tabs, { id, spec: clonedSpec }];
+    const nextTabs: OpenTab[] = [
+      ...tabs,
+      { id, relPath: null, savedSpec: null, spec: clonedSpec },
+    ];
     set((s) => ({
       tabs: nextTabs,
       activeTabId: id,
       responseByTab: { ...s.responseByTab, [id]: structuredClone(entry.response) },
       errorByTab: { ...s.errorByTab, [id]: undefined },
     }));
-    scheduleScratchpadPersist(nextTabs, id);
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, id);
   },
 
   removeHistoryItem: async (id) => {
