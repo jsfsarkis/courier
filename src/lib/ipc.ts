@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import type { ImportedCollectionBundle } from "./converters/hoppscotch";
 import {
   createDefaultRequestSpec,
   type AppPersistentState,
@@ -242,6 +243,63 @@ export async function deleteWorkspaceRequest(
   relPath: string,
 ): Promise<void> {
   await invoke("delete_workspace_request", { workspacePath, relPath });
+}
+
+export async function importCollectionIntoWorkspace(
+  workspacePath: string,
+  targetSubfolder: string,
+  bundle: ImportedCollectionBundle,
+): Promise<WorkspaceSnapshot> {
+  return invoke<WorkspaceSnapshot>("import_collection_into_workspace", {
+    workspacePath,
+    targetSubfolder,
+    bundle,
+  });
+}
+
+export async function exportYamlBundleToFolder(
+  destPath: string,
+  bundle: ImportedCollectionBundle,
+): Promise<void> {
+  await invoke("export_yaml_bundle_to_folder", { destPath, bundle });
+}
+
+export async function pickJsonFileAndRead(): Promise<{
+  path: string;
+  contents: string;
+} | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "JSON Collections", extensions: ["json"] }],
+  });
+  if (typeof selected !== "string") {
+    return null;
+  }
+  const contents = await invoke<string>("read_local_text_file", { path: selected });
+  return { path: selected, contents };
+}
+
+export async function pickSavePathAndWrite(
+  defaultFileName: string,
+  contents: string,
+): Promise<string | null> {
+  if (!isTauriRuntime()) {
+    return null;
+  }
+  const ext = defaultFileName.endsWith(".md") ? "md" : "json";
+  const dest = await save({
+    defaultPath: defaultFileName,
+    filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+  });
+  if (typeof dest !== "string") {
+    return null;
+  }
+  await invoke("write_local_text_file", { path: dest, contents });
+  return dest;
 }
 
 export async function loadScratchpad(): Promise<ScratchpadState> {

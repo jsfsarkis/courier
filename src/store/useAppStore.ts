@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { ImportedCollectionBundle } from "../lib/converters/hoppscotch";
 import { areRequestSpecsEqual, parentFolderFromRelPath } from "../lib/inheritance";
 import {
   clearHistory,
@@ -10,6 +11,7 @@ import {
   deleteWorkspaceRequest,
   getAppState,
   getEnvironmentBundle,
+  importCollectionIntoWorkspace,
   listHistory,
   loadDotenvSecrets,
   loadScratchpad,
@@ -54,6 +56,7 @@ import {
 export type SplitDirection = "horizontal" | "vertical";
 export type SidebarTab = "collection" | "history";
 export type EnvModalTab = "environments" | "secrets" | "effective";
+export type ImportExportMode = "import" | "export";
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveFn: (() => Promise<void>) | null = null;
@@ -136,6 +139,11 @@ interface AppStoreState {
   envModalOpen: boolean;
   envModalTab: EnvModalTab;
 
+  importExportModalOpen: boolean;
+  importExportMode: ImportExportMode;
+  /** `"live"` or integer index into `activeTab.spec.examples` per tab. */
+  selectedExampleByTab: Record<string, "live" | number>;
+
   tabs: OpenTab[];
   activeTabId: string;
   requestSubTabByTab: Record<string, RequestSubTab>;
@@ -191,18 +199,32 @@ interface AppStoreState {
 
   setRequestSubTab: (tabId: string, subTab: RequestSubTab) => void;
   setResponseSubTab: (tabId: string, subTab: ResponseSubTab) => void;
+  setSelectedExample: (tabId: string, selection: "live" | number) => void;
+  openImportExportModal: (mode?: ImportExportMode) => void;
+  closeImportExportModal: () => void;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
   toggleSplitDirection: () => void;
 
   setMethod: (method: HttpMethod) => void;
   setUrlFromBar: (displayUrl: string) => void;
+  setDescription: (description: string) => void;
   setQueryParams: (items: KeyValueItem[]) => void;
   setPathParams: (items: KeyValueItem[]) => void;
   setHeaders: (items: KeyValueItem[]) => void;
   setBody: (body: RequestBody) => void;
   setAuth: (auth: AuthConfig) => void;
   setSettings: (settings: RequestSettings) => void;
+  applyImportedRequestToTab: (spec: RequestSpec) => void;
+  importCollectionAction: (
+    bundle: ImportedCollectionBundle,
+    targetSubfolder?: string,
+  ) => Promise<void>;
+
+  saveLiveResponseAsExample: (exampleName: string) => void;
+  renameSavedExample: (exampleIndex: number, name: string) => void;
+  deleteSavedExample: (exampleIndex: number) => void;
+  applyExampleOverrides: (exampleIndex: number) => void;
 
   sendActiveRequest: () => Promise<void>;
   openHistoryEntry: (entry: HistoryEntry) => void;
@@ -233,6 +255,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   environmentBundle: EMPTY_ENV_BUNDLE,
   envModalOpen: false,
   envModalTab: "environments",
+
+  importExportModalOpen: false,
+  importExportMode: "import",
+  selectedExampleByTab: {},
 
   tabs: [{ id: initialTabId, relPath: null, savedSpec: null, spec: createDefaultRequestSpec() }],
   activeTabId: initialTabId,
@@ -724,6 +750,16 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       responseSubTabByTab: { ...s.responseSubTabByTab, [tabId]: subTab },
     })),
 
+  setSelectedExample: (tabId, selection) =>
+    set((s) => ({
+      selectedExampleByTab: { ...s.selectedExampleByTab, [tabId]: selection },
+    })),
+
+  openImportExportModal: (mode = "import") =>
+    set({ importExportModalOpen: true, importExportMode: mode }),
+
+  closeImportExportModal: () => set({ importExportModalOpen: false }),
+
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   toggleSplitDirection: () =>
@@ -747,6 +783,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       }),
     ),
 
+  setDescription: (description) =>
+    set((s) => updateActiveTabSpec(s, (spec) => ({ ...spec, description }))),
+
   setQueryParams: (items) =>
     set((s) => updateActiveTabSpec(s, (spec) => ({ ...spec, query_params: items }))),
 
@@ -764,6 +803,187 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   setSettings: (settings) =>
     set((s) => updateActiveTabSpec(s, (spec) => ({ ...spec, settings }))),
+
+  applyImportedRequestToTab: (importedSpec) =>
+    set((s) =>
+      updateActiveTabSpec(s, () =>
+        structuredClone({
+          ...importedSpec,
+          auth:
+            s.activeWorkspacePath && importedSpec.auth.type === "none"
+              ? { ...importedSpec.auth, type: "inherit" }
+              : importedSpec.auth,
+        }),
+      ),
+    ),
+
+  importCollectionAction: async (bundle, targetSubfolder = "") => {
+    const { activeWorkspacePath, tabs } = get();
+    if (!activeWorkspacePath) {
+      // In Scratchpad, open imported endpoints directly as Scratchpad tabs.
+      if (bundle.requests.length === 0) {
+        return;
+      }
+      const createdTabs: OpenTab[] = bundle.requests.map((r) => ({
+        id: crypto.randomUUID(),
+        relPath: null,
+        savedSpec: null,
+        spec: structuredClone(r.spec),
+      }));
+      const nextTabs = [...tabs, ...createdTabs];
+      const firstId = createdTabs[0].id;
+      set({ tabs: nextTabs, activeTabId: firstId });
+      scheduleTabsPersist(null, nextTabs, firstId);
+      return;
+    }
+
+    const [snapshot, appState] = await Promise.all([
+      importCollectionIntoWorkspace(activeWorkspacePath, targetSubfolder, bundle),
+      getAppState(),
+    ]);
+
+    set({
+      workspaceSnapshot: snapshot,
+      recentWorkspaces: appState.recent_workspaces,
+      sidebarTab: "collection",
+    });
+
+    if (snapshot.requests.length > 0) {
+      const lastImported = snapshot.requests[snapshot.requests.length - 1];
+      get().openWorkspaceRequest(lastImported.rel_path);
+    }
+  },
+
+  saveLiveResponseAsExample: (exampleName) => {
+    const { tabs, activeTabId, responseByTab } = get();
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    const liveResp = responseByTab[activeTabId];
+    if (!activeTab || !liveResp) {
+      return;
+    }
+
+    const cleanName =
+      exampleName.trim() ||
+      `${liveResp.status}${liveResp.status_text ? ` ${liveResp.status_text}` : ""}`;
+
+    // Capture any active parameter/header/body overrides relative to `savedSpec` if backed by YAML.
+    const baseSpec = activeTab.savedSpec;
+    const diffQuery = baseSpec
+      ? activeTab.spec.query_params.filter((q) => {
+          if (!q.active || !q.key.trim()) return false;
+          const prev = baseSpec.query_params.find(
+            (p) => p.active && p.key.toLowerCase() === q.key.toLowerCase(),
+          );
+          return !prev || prev.value !== q.value;
+        })
+      : [];
+    const diffHeaders = baseSpec
+      ? activeTab.spec.headers.filter((h) => {
+          if (!h.active || !h.key.trim()) return false;
+          const prev = baseSpec.headers.find(
+            (p) => p.active && p.key.toLowerCase() === h.key.toLowerCase(),
+          );
+          return !prev || prev.value !== h.value;
+        })
+      : [];
+    const diffBody =
+      baseSpec &&
+      activeTab.spec.body.content &&
+      activeTab.spec.body.content !== baseSpec.body.content
+        ? activeTab.spec.body.content
+        : "";
+
+    const newIndex = activeTab.spec.examples.length;
+    set((s) => ({
+      ...updateActiveTabSpec(s, (spec) => ({
+        ...spec,
+        examples: [
+          ...spec.examples,
+          {
+            name: cleanName,
+            status: liveResp.status,
+            status_text: liveResp.status_text,
+            headers: structuredClone(liveResp.headers),
+            body: liveResp.body,
+            request_overrides: {
+              query_params: structuredClone(diffQuery),
+              headers: structuredClone(diffHeaders),
+              body: diffBody,
+            },
+          },
+        ],
+      })),
+      selectedExampleByTab: { ...s.selectedExampleByTab, [activeTabId]: newIndex },
+    }));
+  },
+
+  renameSavedExample: (exampleIndex, name) => {
+    const clean = name.trim();
+    if (!clean) return;
+    set((s) =>
+      updateActiveTabSpec(s, (spec) => ({
+        ...spec,
+        examples: spec.examples.map((ex, i) =>
+          i === exampleIndex ? { ...ex, name: clean } : ex,
+        ),
+      })),
+    );
+  },
+
+  deleteSavedExample: (exampleIndex) => {
+    const { activeTabId } = get();
+    set((s) => ({
+      ...updateActiveTabSpec(s, (spec) => ({
+        ...spec,
+        examples: spec.examples.filter((_, i) => i !== exampleIndex),
+      })),
+      selectedExampleByTab: { ...s.selectedExampleByTab, [activeTabId]: "live" },
+    }));
+  },
+
+  applyExampleOverrides: (exampleIndex) => {
+    const { tabs, activeTabId } = get();
+    const activeTab = tabs.find((t) => t.id === activeTabId);
+    const ex = activeTab?.spec.examples[exampleIndex];
+    if (!activeTab || !ex) return;
+
+    set((s) =>
+      updateActiveTabSpec(s, (spec) => {
+        const nextQuery = [...spec.query_params];
+        for (const oq of ex.request_overrides.query_params) {
+          const idx = nextQuery.findIndex(
+            (q) => q.key.toLowerCase() === oq.key.toLowerCase(),
+          );
+          if (idx >= 0) nextQuery[idx] = { ...nextQuery[idx], value: oq.value, active: true };
+          else nextQuery.push(structuredClone(oq));
+        }
+
+        const nextHeaders = [...spec.headers];
+        for (const oh of ex.request_overrides.headers) {
+          const idx = nextHeaders.findIndex(
+            (h) => h.key.toLowerCase() === oh.key.toLowerCase(),
+          );
+          if (idx >= 0) nextHeaders[idx] = { ...nextHeaders[idx], value: oh.value, active: true };
+          else nextHeaders.push(structuredClone(oh));
+        }
+
+        const nextBody = ex.request_overrides.body
+          ? {
+              ...spec.body,
+              mode: spec.body.mode === "none" ? ("json" as const) : spec.body.mode,
+              content: ex.request_overrides.body,
+            }
+          : spec.body;
+
+        return {
+          ...spec,
+          query_params: nextQuery,
+          headers: nextHeaders,
+          body: nextBody,
+        };
+      }),
+    );
+  },
 
   sendActiveRequest: async () => {
     const {
@@ -797,6 +1017,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       set((s) => ({
         sendingByTab: { ...s.sendingByTab, [activeTabId]: false },
         responseByTab: { ...s.responseByTab, [activeTabId]: entry.response },
+        selectedExampleByTab: { ...s.selectedExampleByTab, [activeTabId]: "live" },
         history: [entry, ...s.history].slice(0, 100),
       }));
     } catch (err) {

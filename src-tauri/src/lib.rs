@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use crate::models::{
     AppPersistentState, CollectionMeta, EnvironmentBundle, EnvironmentFile, FolderEntry,
-    HistoryEntry, RequestEntry, RequestSpec, ScratchpadState, SendRequestInput,
-    WorkspaceDraftState, WorkspaceSnapshot,
+    HistoryEntry, ImportedCollectionPayload, RequestEntry, RequestSpec, ScratchpadState,
+    SendRequestInput, WorkspaceDraftState, WorkspaceSnapshot,
 };
 use crate::watcher::WorkspaceWatcherState;
 
@@ -402,6 +402,49 @@ async fn delete_workspace_request(workspace_path: String, rel_path: String) -> R
 }
 
 #[tauri::command]
+async fn import_collection_into_workspace(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    workspace_path: String,
+    target_subfolder: String,
+    bundle: ImportedCollectionPayload,
+) -> Result<WorkspaceSnapshot, String> {
+    let root = Path::new(&workspace_path);
+    let snapshot = workspace::import_collection_bundle(root, &target_subfolder, &bundle)?;
+
+    let data_dir = resolve_app_data_dir(&app)?;
+    let _guard = lock.0.lock().await;
+    storage::update_active_workspace_in_dir(
+        &data_dir,
+        Some((&snapshot.root_path, &snapshot.collection.name)),
+    )?;
+
+    Ok(snapshot)
+}
+
+#[tauri::command]
+async fn export_yaml_bundle_to_folder(
+    dest_path: String,
+    bundle: ImportedCollectionPayload,
+) -> Result<(), String> {
+    workspace::export_bundle_to_yaml_dir(Path::new(&dest_path), &bundle)
+}
+
+#[tauri::command]
+async fn read_local_text_file(path: String) -> Result<String, String> {
+    tokio::fs::read_to_string(&path)
+        .await
+        .map_err(|e| format!("Failed reading '{path}': {e}"))
+}
+
+#[tauri::command]
+async fn write_local_text_file(path: String, contents: String) -> Result<(), String> {
+    tokio::fs::write(&path, contents)
+        .await
+        .map_err(|e| format!("Failed writing '{path}': {e}"))
+}
+
+#[tauri::command]
 async fn load_scratchpad(
     app: AppHandle,
     lock: State<'_, StorageLock>,
@@ -478,6 +521,10 @@ pub fn run() {
             save_workspace_request,
             rename_workspace_request,
             delete_workspace_request,
+            import_collection_into_workspace,
+            export_yaml_bundle_to_folder,
+            read_local_text_file,
+            write_local_text_file,
             load_scratchpad,
             save_scratchpad,
             list_history,

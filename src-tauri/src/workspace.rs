@@ -5,8 +5,8 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 
 use crate::models::{
-    AuthConfig, CollectionMeta, FolderEntry, KeyValueItem, RequestEntry, RequestSpec,
-    WorkspaceSnapshot,
+    AuthConfig, CollectionMeta, FolderEntry, ImportedCollectionPayload, KeyValueItem,
+    RequestEntry, RequestSpec, WorkspaceSnapshot,
 };
 use crate::variables::{list_environment_files, load_dotenv_layers};
 
@@ -486,6 +486,97 @@ pub fn delete_request(root: &Path, rel_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Imports a converted collection bundle into `root`. If `root` already contains requests/folders
+/// and `target_subfolder` is empty, nests the imported collection inside its own slugified folder
+/// so existing `collection.yaml` metadata and endpoints are never overwritten.
+pub fn import_collection_bundle(
+    root: &Path,
+    target_subfolder: &str,
+    bundle: &ImportedCollectionPayload,
+) -> Result<WorkspaceSnapshot, String> {
+    let existing = load_workspace(root)?;
+    let workspace_is_blank = existing.folders.is_empty() && existing.requests.is_empty();
+
+    let base_prefix = if !target_subfolder.trim().is_empty() {
+        let sub_dir = resolve_safe_rel_path(root, target_subfolder)?;
+        fs::create_dir_all(&sub_dir)
+            .map_err(|e| format!("Failed creating {}: {e}", sub_dir.display()))?;
+        to_posix_rel_path(root, &sub_dir)?
+    } else if workspace_is_blank {
+        save_collection_meta(root, &bundle.collection)?;
+        String::new()
+    } else {
+        let desired = slugify_name(&bundle.collection.name);
+        let nested_dir = next_available_dir(root, &desired);
+        fs::create_dir_all(&nested_dir)
+            .map_err(|e| format!("Failed creating {}: {e}", nested_dir.display()))?;
+        let mut folder_meta = bundle.collection.clone();
+        if folder_meta.auth.auth_type == "none" {
+            folder_meta.auth.auth_type = "inherit".to_string();
+        }
+        write_yaml_atomic(&nested_dir.join(FOLDER_FILE), &folder_meta)?;
+        to_posix_rel_path(root, &nested_dir)?
+    };
+
+    write_bundle_entries(root, &base_prefix, &bundle.folders, &bundle.requests)?;
+    load_workspace(root)
+}
+
+/// Exports a collection bundle as a standalone `.yaml` folder hierarchy inside `dest_root`.
+pub fn export_bundle_to_yaml_dir(
+    dest_root: &Path,
+    bundle: &ImportedCollectionPayload,
+) -> Result<(), String> {
+    fs::create_dir_all(dest_root)
+        .map_err(|e| format!("Failed creating export directory {}: {e}", dest_root.display()))?;
+    save_collection_meta(dest_root, &bundle.collection)?;
+    write_bundle_entries(dest_root, "", &bundle.folders, &bundle.requests)
+}
+
+fn write_bundle_entries(
+    root: &Path,
+    prefix: &str,
+    folders: &[FolderEntry],
+    requests: &[RequestEntry],
+) -> Result<(), String> {
+    for folder in folders {
+        let rel = if prefix.is_empty() {
+            folder.rel_path.clone()
+        } else {
+            format!("{prefix}/{}", folder.rel_path)
+        };
+        let dir = resolve_safe_rel_path(root, &rel)?;
+        fs::create_dir_all(&dir)
+            .map_err(|e| format!("Failed creating folder {}: {e}", dir.display()))?;
+        write_yaml_atomic(&dir.join(FOLDER_FILE), &folder.meta)?;
+    }
+
+    for req in requests {
+        let rel = if prefix.is_empty() {
+            req.rel_path.clone()
+        } else {
+            format!("{prefix}/{}", req.rel_path)
+        };
+        let desired_path = resolve_safe_rel_path(root, &rel)?;
+        if let Some(parent) = desired_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Failed creating parent folder {}: {e}", parent.display()))?;
+        }
+        let final_path = if desired_path.exists() {
+            let stem = desired_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("request");
+            next_available_yaml_file(desired_path.parent().unwrap_or(root), stem)
+        } else {
+            desired_path
+        };
+        write_yaml_atomic(&final_path, &req.spec)?;
+    }
+
+    Ok(())
+}
+
 /// Rejects absolute paths or `..` traversal segments so IPC callers stay strictly inside `root`.
 pub fn resolve_safe_rel_path(root: &Path, rel_path: &str) -> Result<PathBuf, String> {
     let trimmed = rel_path.trim().trim_start_matches('/');
@@ -782,6 +873,42 @@ mod tests {
         assert!(resolve_safe_rel_path(&root, "../etc/passwd").is_err());
         assert!(resolve_safe_rel_path(&root, "curations/../../secret.yaml").is_err());
         assert!(resolve_safe_rel_path(&root, ".git/config").is_err());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn imports_bundle_cleanly_into_empty_and_populated_workspaces() {
+        let root = make_temp_workspace("import");
+        let bundle = ImportedCollectionPayload {
+            collection: CollectionMeta {
+                name: "Discover - V6".into(),
+                description: "Imported docs".into(),
+                ..Default::default()
+            },
+            folders: Vec::new(),
+            requests: vec![RequestEntry {
+                rel_path: "discover.yaml".into(),
+                spec: RequestSpec {
+                    name: "Discover".into(),
+                    method: "GET".into(),
+                    url: "<<url_listener>>/api/curations/v6/discover".into(),
+                    ..Default::default()
+                },
+            }],
+        };
+
+        // First import into empty workspace populates root `collection.yaml` + `discover.yaml`.
+        let first = import_collection_bundle(&root, "", &bundle).unwrap();
+        assert_eq!(first.collection.name, "Discover - V6");
+        assert_eq!(first.requests.len(), 1);
+        assert_eq!(first.requests[0].rel_path, "discover.yaml");
+
+        // Second import into non-empty workspace nests inside `discover-v6/` without clobbering root.
+        let second = import_collection_bundle(&root, "", &bundle).unwrap();
+        assert_eq!(second.folders.len(), 1);
+        assert_eq!(second.folders[0].rel_path, "discover-v6");
+        assert_eq!(second.requests.len(), 2);
+
         let _ = fs::remove_dir_all(&root);
     }
 }

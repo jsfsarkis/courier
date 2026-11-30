@@ -14,7 +14,13 @@ export type AuthType = "inherit" | "none" | "bearer" | "basic" | "api_key";
 
 export type BodyMode = "none" | "json" | "raw" | "urlencoded" | "multipart";
 
-export type RequestSubTab = "params" | "headers" | "body" | "auth" | "settings";
+export type RequestSubTab =
+  | "params"
+  | "headers"
+  | "body"
+  | "auth"
+  | "docs"
+  | "settings";
 
 export type ResponseSubTab = "pretty" | "raw" | "headers";
 

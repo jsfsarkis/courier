@@ -278,6 +278,13 @@ pub struct WorkspaceSnapshot {
     pub dotenv_variables: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImportedCollectionPayload {
+    pub collection: CollectionMeta,
+    pub folders: Vec<FolderEntry>,
+    pub requests: Vec<RequestEntry>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecentWorkspace {
     pub path: String,
