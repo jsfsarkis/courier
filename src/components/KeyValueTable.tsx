@@ -1,5 +1,10 @@
-import { Trash2 } from "lucide-react";
-import { createEmptyKeyValueItem, type KeyValueItem } from "../types";
+import { AlertTriangle, Trash2 } from "lucide-react";
+import { findUnresolvedInText, interpolateText } from "../lib/variables";
+import {
+  createEmptyKeyValueItem,
+  type KeyValueItem,
+  type ResolvedVariable,
+} from "../types";
 
 interface KeyValueTableProps {
   items: KeyValueItem[];
@@ -8,6 +13,8 @@ interface KeyValueTableProps {
   valuePlaceholder?: string;
   /** Locks key editing for URL-driven `:path` parameters while allowing value/active edits. */
   readOnlyKeys?: boolean;
+  /** Optional active variable map to surface inline unresolved-variable indicators. */
+  resolvedVariables?: Record<string, ResolvedVariable>;
 }
 
 export function KeyValueTable({
@@ -16,8 +23,8 @@ export function KeyValueTable({
   keyPlaceholder = "Key",
   valuePlaceholder = "Value",
   readOnlyKeys = false,
+  resolvedVariables,
 }: KeyValueTableProps) {
-  // Append a trailing empty draft row on standard tables so users can type without clicking "+".
   const rows: KeyValueItem[] = readOnlyKeys
     ? items
     : [...items, createEmptyKeyValueItem()];
@@ -55,6 +62,18 @@ export function KeyValueTable({
       <div className="divide-y divide-zinc-800/60">
         {rows.map((row, idx) => {
           const isGhost = !readOnlyKeys && idx === items.length;
+          const unresolvedInRow =
+            !isGhost && row.active && resolvedVariables
+              ? [
+                  ...findUnresolvedInText(row.key, resolvedVariables),
+                  ...findUnresolvedInText(row.value, resolvedVariables),
+                ]
+              : [];
+          const resolvedValueHint =
+            !isGhost && resolvedVariables && row.value
+              ? interpolateText(row.value, resolvedVariables)
+              : undefined;
+
           return (
             <div
               key={readOnlyKeys ? row.key : idx}
@@ -88,14 +107,29 @@ export function KeyValueTable({
                 />
               )}
 
-              <input
-                type="text"
-                spellCheck={false}
-                placeholder={isGhost ? `${valuePlaceholder}...` : valuePlaceholder}
-                value={row.value}
-                onChange={(e) => updateRow(idx, { value: e.target.value })}
-                className="h-7 border-l border-zinc-800/60 bg-transparent px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
-              />
+              <div className="flex items-center border-l border-zinc-800/60 min-w-0">
+                <input
+                  type="text"
+                  spellCheck={false}
+                  placeholder={isGhost ? `${valuePlaceholder}...` : valuePlaceholder}
+                  value={row.value}
+                  title={
+                    resolvedValueHint && resolvedValueHint !== row.value
+                      ? `Resolves to: ${resolvedValueHint}`
+                      : undefined
+                  }
+                  onChange={(e) => updateRow(idx, { value: e.target.value })}
+                  className="h-7 flex-1 min-w-0 bg-transparent px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+                />
+                {unresolvedInRow.length > 0 && (
+                  <span
+                    title={`Unresolved variable: ${unresolvedInRow.join(", ")}`}
+                    className="pr-1.5 text-amber-400 shrink-0"
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                  </span>
+                )}
+              </div>
 
               <div className="flex items-center justify-center">
                 {!isGhost && !readOnlyKeys && (

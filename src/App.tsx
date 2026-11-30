@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { EnvironmentModal } from "./components/EnvironmentModal";
 import { HistorySidebar } from "./components/HistorySidebar";
 import { RequestPane } from "./components/RequestPane";
 import { ResponsePane } from "./components/ResponsePane";
@@ -12,6 +13,8 @@ export function App() {
   const splitDirection = useAppStore((s) => s.splitDirection);
   const activeTabId = useAppStore((s) => s.activeTabId);
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
+  const envModalOpen = useAppStore((s) => s.envModalOpen);
+  const openEnvModal = useAppStore((s) => s.openEnvModal);
   const sendActiveRequest = useAppStore((s) => s.sendActiveRequest);
   const saveActiveTab = useAppStore((s) => s.saveActiveTab);
   const reloadActiveWorkspace = useAppStore((s) => s.reloadActiveWorkspace);
@@ -30,7 +33,7 @@ export function App() {
     void hydrate();
   }, [hydrate]);
 
-  // Subscribe to debounced `notify` filesystem watcher events for external `.yaml` changes.
+  // Subscribe to debounced `notify` filesystem watcher events for external `.yaml` and `.env*` changes.
   useEffect(() => {
     let disposed = false;
     let unlistenFn: (() => void) | null = null;
@@ -68,7 +71,10 @@ export function App() {
       }
 
       const lower = e.key.toLowerCase();
-      if (lower === "s" && !e.shiftKey) {
+      if (lower === "e" && e.shiftKey) {
+        e.preventDefault();
+        openEnvModal("environments");
+      } else if (lower === "s" && !e.shiftKey) {
         e.preventDefault();
         void saveActiveTab();
       } else if (lower === "t" && !e.shiftKey) {
@@ -89,7 +95,15 @@ export function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTabId, closeTab, newTab, saveActiveTab, sendActiveRequest, toggleSidebar]);
+  }, [
+    activeTabId,
+    closeTab,
+    newTab,
+    openEnvModal,
+    saveActiveTab,
+    sendActiveRequest,
+    toggleSidebar,
+  ]);
 
   useEffect(() => {
     if (!dragging) {
@@ -166,6 +180,8 @@ export function App() {
           </div>
         </div>
       </div>
+
+      {envModalOpen && <EnvironmentModal />}
     </div>
   );
 }

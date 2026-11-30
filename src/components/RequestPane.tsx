@@ -3,6 +3,7 @@ import {
   parentFolderFromRelPath,
   resolveInheritedContext,
 } from "../lib/inheritance";
+import { analyzeRequestVariables } from "../lib/variables";
 import { useAppStore } from "../store/useAppStore";
 import type { RequestSubTab } from "../types";
 import { AuthEditor } from "./AuthEditor";
@@ -20,6 +21,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
   const activeTabId = useAppStore((s) => s.activeTabId);
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const workspaceSnapshot = useAppStore((s) => s.workspaceSnapshot);
+  const environmentBundle = useAppStore((s) => s.environmentBundle);
   const requestSubTabByTab = useAppStore((s) => s.requestSubTabByTab);
   const setRequestSubTab = useAppStore((s) => s.setRequestSubTab);
   const setQueryParams = useAppStore((s) => s.setQueryParams);
@@ -34,6 +36,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
   const subTab: RequestSubTab = requestSubTabByTab[activeTab.id] ?? "params";
   const isTeamWorkspace = Boolean(activeWorkspacePath);
   const parentFolderPath = parentFolderFromRelPath(activeTab.relPath);
+  const resolvedVars = environmentBundle.resolved_variables;
 
   const inheritedContext = useMemo(
     () =>
@@ -41,6 +44,11 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
         ? resolveInheritedContext(workspaceSnapshot, parentFolderPath, spec.headers)
         : null,
     [isTeamWorkspace, workspaceSnapshot, parentFolderPath, spec.headers],
+  );
+
+  const variableAnalysis = useMemo(
+    () => analyzeRequestVariables(spec, inheritedContext, resolvedVars),
+    [spec, inheritedContext, resolvedVars],
   );
 
   const inheritedActiveHeaderCount =
@@ -70,7 +78,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
 
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-zinc-950">
-      <UrlBar urlInputRef={urlInputRef} />
+      <UrlBar urlInputRef={urlInputRef} variableAnalysis={variableAnalysis} />
 
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-3">
         <div className="flex items-center gap-1">
@@ -125,6 +133,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
                   onChange={setPathParams}
                   valuePlaceholder="Path segment value"
                   readOnlyKeys
+                  resolvedVariables={resolvedVars}
                 />
               </div>
             )}
@@ -138,6 +147,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
                 onChange={setQueryParams}
                 keyPlaceholder="Parameter"
                 valuePlaceholder="Value"
+                resolvedVariables={resolvedVars}
               />
             </div>
           </div>
@@ -180,6 +190,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
                 onChange={setHeaders}
                 keyPlaceholder="Header"
                 valuePlaceholder="Value"
+                resolvedVariables={resolvedVars}
               />
             </div>
           </div>

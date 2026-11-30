@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Columns2, PanelLeft, Plus, Rows2, X } from "lucide-react";
+import { Columns2, Globe, KeyRound, PanelLeft, Plus, Rows2, X } from "lucide-react";
 import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
 import { useAppStore } from "../store/useAppStore";
@@ -8,12 +8,15 @@ export function TabBar() {
   const tabs = useAppStore((s) => s.tabs);
   const activeTabId = useAppStore((s) => s.activeTabId);
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
+  const environmentBundle = useAppStore((s) => s.environmentBundle);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const splitDirection = useAppStore((s) => s.splitDirection);
   const selectTab = useAppStore((s) => s.selectTab);
   const newTab = useAppStore((s) => s.newTab);
   const closeTab = useAppStore((s) => s.closeTab);
   const renameTab = useAppStore((s) => s.renameTab);
+  const selectEnvironmentAction = useAppStore((s) => s.selectEnvironmentAction);
+  const openEnvModal = useAppStore((s) => s.openEnvModal);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
   const toggleSplitDirection = useAppStore((s) => s.toggleSplitDirection);
 
@@ -21,6 +24,7 @@ export function TabBar() {
   const [draftName, setDraftName] = useState("");
 
   const isTeamWorkspace = Boolean(activeWorkspacePath);
+  const resolvedVarCount = Object.keys(environmentBundle.resolved_variables).length;
 
   const startRename = (tabId: string, currentName: string) => {
     setEditingTabId(tabId);
@@ -139,6 +143,48 @@ export function TabBar() {
           <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {/* Environment Switcher + .env Secrets Trigger */}
+      <div className="flex shrink-0 items-center gap-1">
+        <div className="flex h-7 items-center rounded border border-zinc-800 bg-zinc-900/80 px-2 gap-1.5">
+          <Globe
+            className={`h-3 w-3 shrink-0 ${
+              environmentBundle.active_environment ? "text-emerald-400" : "text-zinc-500"
+            }`}
+          />
+          <select
+            aria-label="Active Environment"
+            value={environmentBundle.active_environment ?? ""}
+            onChange={(e) =>
+              void selectEnvironmentAction(e.target.value ? e.target.value : null)
+            }
+            className="h-6 max-w-36 cursor-pointer bg-transparent text-xs text-zinc-200 focus:outline-none"
+          >
+            <option value="" className="bg-zinc-900 text-zinc-400">
+              No Environment
+            </option>
+            {environmentBundle.environments.map((env) => (
+              <option key={env.name} value={env.name} className="bg-zinc-900 text-zinc-100">
+                {env.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => openEnvModal("environments")}
+          title="Manage Environments & .env Secrets (Cmd/Ctrl+Shift+E)"
+          className="flex h-7 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/80 px-2 text-xs text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+        >
+          <KeyRound className="h-3 w-3 text-emerald-400" />
+          {resolvedVarCount > 0 && (
+            <span className="font-mono text-[10px] text-zinc-400">{resolvedVarCount}</span>
+          )}
+        </button>
+      </div>
+
+      <div className="h-4 w-px bg-zinc-800/80 mx-0.5 shrink-0" />
 
       <button
         type="button"
