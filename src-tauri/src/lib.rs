@@ -1,3 +1,4 @@
+pub mod git_sync;
 pub mod http_client;
 pub mod models;
 pub mod storage;
@@ -15,8 +16,8 @@ use uuid::Uuid;
 
 use crate::models::{
     AppPersistentState, CollectionMeta, EnvironmentBundle, EnvironmentFile, FolderEntry,
-    HistoryEntry, ImportedCollectionPayload, RequestEntry, RequestSpec, ScratchpadState,
-    SendRequestInput, WorkspaceDraftState, WorkspaceSnapshot,
+    GitStatusInfo, GitSyncResult, HistoryEntry, ImportedCollectionPayload, RequestEntry,
+    RequestSpec, ScratchpadState, SendRequestInput, WorkspaceDraftState, WorkspaceSnapshot,
 };
 use crate::watcher::WorkspaceWatcherState;
 
@@ -111,6 +112,51 @@ async fn get_app_state(
     let data_dir = resolve_app_data_dir(&app)?;
     let _guard = lock.0.lock().await;
     storage::load_app_state_from_dir(&data_dir)
+}
+
+#[tauri::command]
+async fn set_app_theme(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    theme: String,
+) -> Result<AppPersistentState, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let _guard = lock.0.lock().await;
+    storage::set_theme_in_dir(&data_dir, &theme)
+}
+
+#[tauri::command]
+async fn get_workspace_git_status(workspace_path: String) -> Result<GitStatusInfo, String> {
+    tokio::task::spawn_blocking(move || git_sync::get_git_status(Path::new(&workspace_path)))
+        .await
+        .map_err(|e| format!("Git status task failed: {e}"))
+}
+
+#[tauri::command]
+async fn git_init_workspace(workspace_path: String) -> Result<GitSyncResult, String> {
+    tokio::task::spawn_blocking(move || git_sync::git_init(Path::new(&workspace_path)))
+        .await
+        .map_err(|e| format!("Git init task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_pull_workspace(workspace_path: String) -> Result<GitSyncResult, String> {
+    tokio::task::spawn_blocking(move || git_sync::git_pull(Path::new(&workspace_path)))
+        .await
+        .map_err(|e| format!("Git pull task failed: {e}"))?
+}
+
+#[tauri::command]
+async fn git_commit_and_push_workspace(
+    workspace_path: String,
+    message: String,
+    push: bool,
+) -> Result<GitSyncResult, String> {
+    tokio::task::spawn_blocking(move || {
+        git_sync::git_commit_and_push(Path::new(&workspace_path), &message, push)
+    })
+    .await
+    .map_err(|e| format!("Git commit/push task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -502,6 +548,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             send_http_request,
             get_app_state,
+            set_app_theme,
+            get_workspace_git_status,
+            git_init_workspace,
+            git_pull_workspace,
+            git_commit_and_push_workspace,
             get_environment_bundle,
             set_active_environment,
             save_environment,

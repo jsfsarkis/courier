@@ -103,6 +103,17 @@ pub fn set_active_environment_in_dir(
     Ok(state)
 }
 
+pub fn set_theme_in_dir(data_dir: &Path, theme: &str) -> Result<AppPersistentState, String> {
+    let mut state = load_app_state_from_dir(data_dir).unwrap_or_default();
+    state.theme = if theme == "light" {
+        "light".to_string()
+    } else {
+        "dark".to_string()
+    };
+    save_app_state_to_dir(data_dir, &state)?;
+    Ok(state)
+}
+
 /// Updates `active_workspace_path` (`None` for Scratchpad) and bumps Team Folders to the top of `recent_workspaces`.
 pub fn update_active_workspace_in_dir(
     data_dir: &Path,

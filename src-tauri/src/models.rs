@@ -291,13 +291,31 @@ pub struct RecentWorkspace {
     pub name: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+fn default_dark_theme() -> String {
+    "dark".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct AppPersistentState {
     pub active_workspace_path: Option<String>,
     pub active_environment: Option<String>,
     pub recent_workspaces: Vec<RecentWorkspace>,
     #[serde(default)]
     pub active_env_by_workspace: BTreeMap<String, Option<String>>,
+    #[serde(default = "default_dark_theme")]
+    pub theme: String,
+}
+
+impl Default for AppPersistentState {
+    fn default() -> Self {
+        Self {
+            active_workspace_path: None,
+            active_environment: None,
+            recent_workspaces: Vec::new(),
+            active_env_by_workspace: BTreeMap::new(),
+            theme: default_dark_theme(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
