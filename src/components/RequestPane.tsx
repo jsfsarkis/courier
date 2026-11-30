@@ -1,4 +1,8 @@
-import type { RefObject } from "react";
+import { useMemo, type RefObject } from "react";
+import {
+  parentFolderFromRelPath,
+  resolveInheritedContext,
+} from "../lib/inheritance";
 import { useAppStore } from "../store/useAppStore";
 import type { RequestSubTab } from "../types";
 import { AuthEditor } from "./AuthEditor";
@@ -14,6 +18,8 @@ interface RequestPaneProps {
 export function RequestPane({ urlInputRef }: RequestPaneProps) {
   const tabs = useAppStore((s) => s.tabs);
   const activeTabId = useAppStore((s) => s.activeTabId);
+  const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
+  const workspaceSnapshot = useAppStore((s) => s.workspaceSnapshot);
   const requestSubTabByTab = useAppStore((s) => s.requestSubTabByTab);
   const setRequestSubTab = useAppStore((s) => s.setRequestSubTab);
   const setQueryParams = useAppStore((s) => s.setQueryParams);
@@ -26,13 +32,33 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const { spec } = activeTab;
   const subTab: RequestSubTab = requestSubTabByTab[activeTab.id] ?? "params";
+  const isTeamWorkspace = Boolean(activeWorkspacePath);
+  const parentFolderPath = parentFolderFromRelPath(activeTab.relPath);
+
+  const inheritedContext = useMemo(
+    () =>
+      isTeamWorkspace
+        ? resolveInheritedContext(workspaceSnapshot, parentFolderPath, spec.headers)
+        : null,
+    [isTeamWorkspace, workspaceSnapshot, parentFolderPath, spec.headers],
+  );
+
+  const inheritedActiveHeaderCount =
+    inheritedContext?.inheritedHeaders.filter((h) => !h.overriddenByRequest).length ?? 0;
 
   const activeParamCount =
     spec.query_params.filter((p) => p.active && p.key.trim()).length +
     spec.path_params.filter((p) => p.active && p.key.trim()).length;
-  const activeHeaderCount = spec.headers.filter((h) => h.active && h.key.trim()).length;
+  const activeHeaderCount =
+    spec.headers.filter((h) => h.active && h.key.trim()).length +
+    inheritedActiveHeaderCount;
   const hasBody = spec.body.mode !== "none";
-  const hasAuth = spec.auth.type !== "none" && spec.auth.type !== "inherit";
+  const hasAuth =
+    spec.auth.type === "inherit"
+      ? Boolean(
+          inheritedContext && inheritedContext.inheritedAuth.auth.type !== "none",
+        )
+      : spec.auth.type !== "none";
 
   const navItems: { id: RequestSubTab; label: string; count?: number; dot?: boolean }[] = [
     { id: "params", label: "Params", count: activeParamCount },
@@ -46,33 +72,44 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
     <div className="flex h-full min-h-0 min-w-0 flex-col bg-zinc-950">
       <UrlBar urlInputRef={urlInputRef} />
 
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-zinc-800/90 px-3">
-        {navItems.map((item) => {
-          const isCurrent = subTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setRequestSubTab(activeTab.id, item.id)}
-              className={`relative flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium transition-colors ${
-                isCurrent ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              <span>{item.label}</span>
-              {typeof item.count === "number" && item.count > 0 && (
-                <span className="rounded-full bg-zinc-800 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300">
-                  {item.count}
-                </span>
-              )}
-              {item.dot && (
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
-              )}
-              {isCurrent && (
-                <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-indigo-500" />
-              )}
-            </button>
-          );
-        })}
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-3">
+        <div className="flex items-center gap-1">
+          {navItems.map((item) => {
+            const isCurrent = subTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setRequestSubTab(activeTab.id, item.id)}
+                className={`relative flex h-9 items-center gap-1.5 px-2.5 text-xs font-medium transition-colors ${
+                  isCurrent ? "text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                <span>{item.label}</span>
+                {typeof item.count === "number" && item.count > 0 && (
+                  <span className="rounded-full bg-zinc-800 px-1.5 py-0.2 font-mono text-[10px] text-zinc-300">
+                    {item.count}
+                  </span>
+                )}
+                {item.dot && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+                )}
+                {isCurrent && (
+                  <span className="absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-indigo-500" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {isTeamWorkspace && activeTab.relPath && (
+          <span
+            className="truncate max-w-52 font-mono text-[10px] text-zinc-500"
+            title={activeTab.relPath}
+          >
+            {activeTab.relPath}
+          </span>
+        )}
       </div>
 
       <div className="flex-1 min-h-0 overflow-auto">
@@ -107,19 +144,57 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
         )}
 
         {subTab === "headers" && (
-          <div className="p-3">
-            <KeyValueTable
-              items={spec.headers}
-              onChange={setHeaders}
-              keyPlaceholder="Header"
-              valuePlaceholder="Value"
-            />
+          <div className="space-y-4 p-3">
+            {inheritedContext && inheritedContext.inheritedHeaders.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 px-0.5">
+                  Inherited Parent Headers
+                </div>
+                <div className="rounded-md border border-zinc-800/80 overflow-hidden bg-zinc-900/25 divide-y divide-zinc-800/60">
+                  {inheritedContext.inheritedHeaders.map((h) => (
+                    <div
+                      key={h.key}
+                      className={`grid grid-cols-[1fr_1.2fr_auto] items-center gap-2 px-3 py-1.5 font-mono text-xs ${
+                        h.overriddenByRequest ? "opacity-45 line-through" : ""
+                      }`}
+                    >
+                      <span className="truncate text-zinc-300">{h.key}</span>
+                      <span className="truncate text-zinc-400">{h.value}</span>
+                      <span className="rounded bg-zinc-900 px-1.5 py-0.5 font-sans text-[10px] text-zinc-500 no-underline">
+                        {h.overriddenByRequest ? "Overridden" : h.sourceName}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              {inheritedContext && inheritedContext.inheritedHeaders.length > 0 && (
+                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 px-0.5">
+                  Request Headers
+                </div>
+              )}
+              <KeyValueTable
+                items={spec.headers}
+                onChange={setHeaders}
+                keyPlaceholder="Header"
+                valuePlaceholder="Value"
+              />
+            </div>
           </div>
         )}
 
         {subTab === "body" && <BodyEditor body={spec.body} onChange={setBody} />}
 
-        {subTab === "auth" && <AuthEditor auth={spec.auth} onChange={setAuth} />}
+        {subTab === "auth" && (
+          <AuthEditor
+            auth={spec.auth}
+            allowInherit={isTeamWorkspace}
+            inheritedPreview={inheritedContext?.inheritedAuth ?? null}
+            onChange={setAuth}
+          />
+        )}
 
         {subTab === "settings" && (
           <SettingsEditor settings={spec.settings} onChange={setSettings} />

@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Columns2, PanelLeft, Plus, Rows2, X } from "lucide-react";
+import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
 import { useAppStore } from "../store/useAppStore";
 
 export function TabBar() {
   const tabs = useAppStore((s) => s.tabs);
   const activeTabId = useAppStore((s) => s.activeTabId);
+  const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const splitDirection = useAppStore((s) => s.splitDirection);
   const selectTab = useAppStore((s) => s.selectTab);
@@ -18,13 +20,15 @@ export function TabBar() {
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
 
+  const isTeamWorkspace = Boolean(activeWorkspacePath);
+
   const startRename = (tabId: string, currentName: string) => {
     setEditingTabId(tabId);
     setDraftName(currentName);
   };
 
   const commitRename = (tabId: string) => {
-    renameTab(tabId, draftName);
+    void renameTab(tabId, draftName);
     setEditingTabId(null);
   };
 
@@ -33,7 +37,7 @@ export function TabBar() {
       <button
         type="button"
         onClick={toggleSidebar}
-        title="Toggle History Sidebar (Cmd/Ctrl+B)"
+        title="Toggle Sidebar (Cmd/Ctrl+B)"
         className={`flex h-7 w-7 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-800/70 hover:text-zinc-100 ${
           sidebarOpen ? "bg-zinc-900 text-zinc-200" : ""
         }`}
@@ -47,6 +51,8 @@ export function TabBar() {
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           const isEditing = editingTabId === tab.id;
+          const dirty = isTabDirty(tab, isTeamWorkspace);
+          const tooltipPath = tab.relPath ? ` (${tab.relPath})` : "";
 
           return (
             <div
@@ -59,7 +65,7 @@ export function TabBar() {
                 }
               }}
               onDoubleClick={() => startRename(tab.id, tab.spec.name)}
-              className={`group relative flex h-7 max-w-52 min-w-32 cursor-pointer items-center gap-2 rounded px-2.5 text-xs transition-colors ${
+              className={`group relative flex h-7 max-w-56 min-w-32 cursor-pointer items-center gap-1.5 rounded px-2.5 text-xs transition-colors ${
                 isActive
                   ? "bg-zinc-900 text-zinc-100 ring-1 ring-zinc-800"
                   : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
@@ -90,9 +96,21 @@ export function TabBar() {
                   className="w-full bg-zinc-950 px-1 py-0.5 text-xs text-zinc-100 rounded ring-1 ring-indigo-500 focus:outline-none"
                 />
               ) : (
-                <span className="truncate flex-1" title={`${tab.spec.name} (double-click to rename)`}>
+                <span
+                  className="truncate flex-1"
+                  title={`${tab.spec.name}${tooltipPath}${
+                    dirty ? " — Unsaved draft (Cmd/Ctrl+S to save)" : ""
+                  }`}
+                >
                   {tab.spec.name || "Untitled Request"}
                 </span>
+              )}
+
+              {dirty && (
+                <span
+                  title="Unsaved local draft — git status remains clean until Cmd/Ctrl+S"
+                  className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                />
               )}
 
               <button

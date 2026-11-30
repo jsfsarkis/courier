@@ -1,29 +1,56 @@
 import { useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, GitFork } from "lucide-react";
 import type { AuthConfig, AuthType } from "../types";
 
 interface AuthEditorProps {
   auth: AuthConfig;
   onChange: (auth: AuthConfig) => void;
+  allowInherit?: boolean;
+  inheritedPreview?: {
+    sourceName: string;
+    auth: AuthConfig;
+  } | null;
 }
 
-const AUTH_MODES: { id: AuthType; label: string }[] = [
+const BASE_AUTH_MODES: { id: AuthType; label: string }[] = [
   { id: "none", label: "None" },
   { id: "bearer", label: "Bearer Token" },
   { id: "basic", label: "Basic Auth" },
   { id: "api_key", label: "API Key" },
 ];
 
-export function AuthEditor({ auth, onChange }: AuthEditorProps) {
+function formatAuthTypeLabel(type: AuthType): string {
+  switch (type) {
+    case "bearer":
+      return "Bearer Token";
+    case "basic":
+      return "Basic Auth";
+    case "api_key":
+      return "API Key";
+    default:
+      return "No Auth";
+  }
+}
+
+export function AuthEditor({
+  auth,
+  onChange,
+  allowInherit = false,
+  inheritedPreview = null,
+}: AuthEditorProps) {
   const [revealSecret, setRevealSecret] = useState(false);
 
-  // In Phase 1 Scratchpad, "inherit" resolves identically to "none".
-  const effectiveType: AuthType = auth.type === "inherit" ? "none" : auth.type;
+  const modes: { id: AuthType; label: string }[] = allowInherit
+    ? [{ id: "inherit", label: "Inherit" }, ...BASE_AUTH_MODES]
+    : BASE_AUTH_MODES;
+
+  const effectiveType: AuthType =
+    !allowInherit && auth.type === "inherit" ? "none" : auth.type;
 
   return (
     <div className="flex h-full flex-col">
-      <div className="flex items-center gap-1 border-b border-zinc-800/80 px-3 py-2">
-        {AUTH_MODES.map((m) => {
+      <div className="flex flex-wrap items-center gap-1 border-b border-zinc-800/80 px-3 py-2">
+        {modes.map((m) => {
           const active = effectiveType === m.id;
           return (
             <button
@@ -43,6 +70,31 @@ export function AuthEditor({ auth, onChange }: AuthEditorProps) {
       </div>
 
       <div className="flex-1 overflow-auto p-4">
+        {effectiveType === "inherit" && (
+          <div className="max-w-xl rounded-md border border-zinc-800/90 bg-zinc-900/40 p-3.5 space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-zinc-200">
+              <GitFork className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
+              <span>Inheriting authentication from parent</span>
+            </div>
+            {inheritedPreview ? (
+              <p className="text-[11px] text-zinc-400">
+                Resolved from{" "}
+                <span className="font-medium text-zinc-200">
+                  {inheritedPreview.sourceName}
+                </span>{" "}
+                →{" "}
+                <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
+                  {formatAuthTypeLabel(inheritedPreview.auth.type)}
+                </span>
+              </p>
+            ) : (
+              <p className="text-[11px] text-zinc-500">
+                Walks `_folder.yaml` → `collection.yaml` at send time.
+              </p>
+            )}
+          </div>
+        )}
+
         {effectiveType === "none" && (
           <p className="text-xs text-zinc-500">
             No authentication header or query parameter will be added automatically.

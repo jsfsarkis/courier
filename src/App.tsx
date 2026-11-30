@@ -3,6 +3,7 @@ import { HistorySidebar } from "./components/HistorySidebar";
 import { RequestPane } from "./components/RequestPane";
 import { ResponsePane } from "./components/ResponsePane";
 import { TabBar } from "./components/TabBar";
+import { onWorkspaceFilesChanged } from "./lib/ipc";
 import { useAppStore } from "./store/useAppStore";
 
 export function App() {
@@ -10,7 +11,10 @@ export function App() {
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const splitDirection = useAppStore((s) => s.splitDirection);
   const activeTabId = useAppStore((s) => s.activeTabId);
+  const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const sendActiveRequest = useAppStore((s) => s.sendActiveRequest);
+  const saveActiveTab = useAppStore((s) => s.saveActiveTab);
+  const reloadActiveWorkspace = useAppStore((s) => s.reloadActiveWorkspace);
   const newTab = useAppStore((s) => s.newTab);
   const closeTab = useAppStore((s) => s.closeTab);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
@@ -25,6 +29,29 @@ export function App() {
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  // Subscribe to debounced `notify` filesystem watcher events for external `.yaml` changes.
+  useEffect(() => {
+    let disposed = false;
+    let unlistenFn: (() => void) | null = null;
+
+    void onWorkspaceFilesChanged((changedRoot) => {
+      if (!disposed && activeWorkspacePath && changedRoot === activeWorkspacePath) {
+        void reloadActiveWorkspace();
+      }
+    }).then((unlisten) => {
+      if (disposed) {
+        unlisten();
+      } else {
+        unlistenFn = unlisten;
+      }
+    });
+
+    return () => {
+      disposed = true;
+      unlistenFn?.();
+    };
+  }, [activeWorkspacePath, reloadActiveWorkspace]);
 
   // Global cross-platform keyboard shortcuts (`Cmd` on macOS, `Ctrl` on Linux).
   useEffect(() => {
@@ -41,7 +68,10 @@ export function App() {
       }
 
       const lower = e.key.toLowerCase();
-      if (lower === "t" && !e.shiftKey) {
+      if (lower === "s" && !e.shiftKey) {
+        e.preventDefault();
+        void saveActiveTab();
+      } else if (lower === "t" && !e.shiftKey) {
         e.preventDefault();
         newTab();
       } else if (lower === "w" && !e.shiftKey) {
@@ -59,7 +89,7 @@ export function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeTabId, closeTab, newTab, sendActiveRequest, toggleSidebar]);
+  }, [activeTabId, closeTab, newTab, saveActiveTab, sendActiveRequest, toggleSidebar]);
 
   useEffect(() => {
     if (!dragging) {

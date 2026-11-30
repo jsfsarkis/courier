@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
-import { Loader2, Send } from "lucide-react";
+import { Loader2, RotateCcw, Save, Send } from "lucide-react";
+import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
 import { buildDisplayUrl } from "../lib/urlSync";
 import { useAppStore } from "../store/useAppStore";
@@ -12,13 +13,19 @@ interface UrlBarProps {
 export function UrlBar({ urlInputRef }: UrlBarProps) {
   const tabs = useAppStore((s) => s.tabs);
   const activeTabId = useAppStore((s) => s.activeTabId);
+  const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const sendingByTab = useAppStore((s) => s.sendingByTab);
   const setMethod = useAppStore((s) => s.setMethod);
   const setUrlFromBar = useAppStore((s) => s.setUrlFromBar);
   const sendActiveRequest = useAppStore((s) => s.sendActiveRequest);
+  const saveActiveTab = useAppStore((s) => s.saveActiveTab);
+  const revertActiveTab = useAppStore((s) => s.revertActiveTab);
 
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const isSending = Boolean(sendingByTab[activeTab.id]);
+  const isTeamWorkspace = Boolean(activeWorkspacePath);
+  const dirty = isTabDirty(activeTab, isTeamWorkspace);
+  const canRevert = isTeamWorkspace && dirty && activeTab.savedSpec !== null;
   const computedDisplayUrl = buildDisplayUrl(activeTab.spec.url, activeTab.spec.query_params);
 
   // Hold local raw input while focused so trailing `?` or `&` is not stripped mid-keystroke.
@@ -31,8 +38,8 @@ export function UrlBar({ urlInputRef }: UrlBarProps) {
   const inputValue = focusedText !== null ? focusedText : computedDisplayUrl;
 
   return (
-    <div className="flex items-center gap-2 border-b border-zinc-800/90 bg-zinc-950 px-3 py-2.5">
-      <div className="flex flex-1 items-center rounded-md border border-zinc-800 bg-zinc-900/80 transition-colors focus-within:border-indigo-500/70 focus-within:bg-zinc-900">
+    <div className="flex items-center gap-1.5 border-b border-zinc-800/90 bg-zinc-950 px-3 py-2.5">
+      <div className="flex flex-1 min-w-0 items-center rounded-md border border-zinc-800 bg-zinc-900/80 transition-colors focus-within:border-indigo-500/70 focus-within:bg-zinc-900">
         <select
           aria-label="HTTP Method"
           value={activeTab.spec.method}
@@ -70,9 +77,44 @@ export function UrlBar({ urlInputRef }: UrlBarProps) {
               void sendActiveRequest();
             }
           }}
-          className="h-8 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+          className="h-8 flex-1 min-w-0 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
         />
       </div>
+
+      {isTeamWorkspace && (
+        <>
+          {canRevert && (
+            <button
+              type="button"
+              onClick={revertActiveTab}
+              title="Discard local draft and revert to saved .yaml"
+              className="flex h-8 shrink-0 items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Revert</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={!dirty}
+            onClick={() => void saveActiveTab()}
+            title={
+              dirty
+                ? "Save draft to .yaml file (Cmd/Ctrl+S)"
+                : "Saved to .yaml on disk"
+            }
+            className={`flex h-8 shrink-0 items-center gap-1 rounded-md border px-2.5 text-xs font-medium transition-colors ${
+              dirty
+                ? "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                : "border-zinc-800/80 bg-zinc-900/40 text-zinc-500 cursor-default"
+            }`}
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>Save</span>
+          </button>
+        </>
+      )}
 
       <button
         type="button"
