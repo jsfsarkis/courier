@@ -238,6 +238,20 @@ pub struct EnvironmentFile {
     pub variables: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ResolvedVariable {
+    pub value: String,
+    pub source: String,
+    pub is_secret: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct EnvironmentBundle {
+    pub active_environment: Option<String>,
+    pub environments: Vec<EnvironmentFile>,
+    pub resolved_variables: BTreeMap<String, ResolvedVariable>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestEntry {
     /// Relative POSIX path from workspace root (e.g. `curations/discover.yaml`).
@@ -275,6 +289,8 @@ pub struct AppPersistentState {
     pub active_workspace_path: Option<String>,
     pub active_environment: Option<String>,
     pub recent_workspaces: Vec<RecentWorkspace>,
+    #[serde(default)]
+    pub active_env_by_workspace: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

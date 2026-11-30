@@ -5,10 +5,10 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 
 use crate::models::{
-    AuthConfig, CollectionMeta, EnvironmentFile, FolderEntry, KeyValueItem, RequestEntry,
-    RequestSpec, WorkspaceSnapshot,
+    AuthConfig, CollectionMeta, FolderEntry, KeyValueItem, RequestEntry, RequestSpec,
+    WorkspaceSnapshot,
 };
-use crate::variables::load_dotenv_layers;
+use crate::variables::{list_environment_files, load_dotenv_layers};
 
 const COLLECTION_FILE: &str = "collection.yaml";
 const FOLDER_FILE: &str = "_folder.yaml";
@@ -57,7 +57,7 @@ pub fn load_workspace(root: &Path) -> Result<WorkspaceSnapshot, String> {
 
     sort_workspace_items(&collection, &mut folders, &mut requests);
 
-    let environments = load_environments(root)?;
+    let environments = list_environment_files(root)?;
     let dotenv_variables = load_dotenv_layers(root, None);
 
     Ok(WorkspaceSnapshot {
@@ -161,37 +161,6 @@ fn scan_directory(
     }
 
     Ok(())
-}
-
-fn load_environments(workspace_root: &Path) -> Result<Vec<EnvironmentFile>, String> {
-    let env_dir = workspace_root.join(ENVIRONMENTS_DIR);
-    if !env_dir.is_dir() {
-        return Ok(Vec::new());
-    }
-
-    let mut envs = Vec::new();
-    let entries = fs::read_dir(&env_dir)
-        .map_err(|e| format!("Failed reading {}: {e}", env_dir.display()))?;
-
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("Environment entry error: {e}"))?;
-        let path = entry.path();
-        let name_str = entry.file_name().to_string_lossy().to_string();
-        if path.is_file() && is_yaml_filename(&name_str) && !name_str.starts_with('.') {
-            let mut parsed = read_yaml_file::<EnvironmentFile>(&path)?;
-            if parsed.name.trim().is_empty() {
-                parsed.name = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("env")
-                    .to_string();
-            }
-            envs.push(parsed);
-        }
-    }
-
-    envs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(envs)
 }
 
 fn sort_workspace_items(

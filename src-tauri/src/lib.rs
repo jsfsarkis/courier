@@ -14,10 +14,14 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::models::{
-    AppPersistentState, CollectionMeta, FolderEntry, HistoryEntry, RequestEntry, RequestSpec,
-    ScratchpadState, SendRequestInput, WorkspaceDraftState, WorkspaceSnapshot,
+    AppPersistentState, CollectionMeta, EnvironmentBundle, EnvironmentFile, FolderEntry,
+    HistoryEntry, RequestEntry, RequestSpec, ScratchpadState, SendRequestInput,
+    WorkspaceDraftState, WorkspaceSnapshot,
 };
 use crate::watcher::WorkspaceWatcherState;
+
+const SCRATCHPAD_KEY: &str = "scratchpad";
+const SCRATCHPAD_ENV_SUBDIR: &str = "scratchpad_workspace";
 
 /// Serializes local JSON file reads/writes across concurrent IPC invocations.
 #[derive(Default)]
@@ -29,6 +33,25 @@ fn resolve_app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("Failed resolving OS app data directory: {e}"))
 }
 
+/// Maps `None` / `"scratchpad"` to an app-data directory (`(path, is_team_repo = false)`)
+/// and Team Workspace paths to `(PathBuf::from(ws), is_team_repo = true)`.
+fn resolve_environment_root(
+    app: &AppHandle,
+    workspace_path: Option<&str>,
+) -> Result<(PathBuf, String, bool), String> {
+    match workspace_path.map(str::trim).filter(|s| !s.is_empty() && *s != SCRATCHPAD_KEY) {
+        Some(team_path) => Ok((PathBuf::from(team_path), team_path.to_string(), true)),
+        None => {
+            let data_dir = resolve_app_data_dir(app)?;
+            Ok((
+                data_dir.join(SCRATCHPAD_ENV_SUBDIR),
+                SCRATCHPAD_KEY.to_string(),
+                false,
+            ))
+        }
+    }
+}
+
 #[tauri::command]
 async fn send_http_request(
     app: AppHandle,
@@ -36,7 +59,7 @@ async fn send_http_request(
     input: SendRequestInput,
 ) -> Result<HistoryEntry, String> {
     let is_team_workspace =
-        !input.workspace_path.trim().is_empty() && input.workspace_path != "scratchpad";
+        !input.workspace_path.trim().is_empty() && input.workspace_path != SCRATCHPAD_KEY;
 
     let (effective_spec, vars) = if is_team_workspace {
         let ws_root = Path::new(&input.workspace_path);
@@ -53,7 +76,14 @@ async fn send_http_request(
         );
         (resolved, var_map)
     } else {
-        (input.request.clone(), BTreeMap::new())
+        let (scratch_root, _, _) = resolve_environment_root(&app, None)?;
+        let scratch_envs = variables::list_environment_files(&scratch_root)?;
+        let var_map = variables::build_variable_map(
+            &scratch_envs,
+            input.active_environment.as_deref(),
+            &scratch_root,
+        );
+        (input.request.clone(), var_map)
     };
 
     let response = http_client::execute_request(&effective_spec, &vars).await?;
@@ -81,6 +111,145 @@ async fn get_app_state(
     let data_dir = resolve_app_data_dir(&app)?;
     let _guard = lock.0.lock().await;
     storage::load_app_state_from_dir(&data_dir)
+}
+
+#[tauri::command]
+async fn get_environment_bundle(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    workspace_path: Option<String>,
+) -> Result<EnvironmentBundle, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let (env_root, ws_key, _) = resolve_environment_root(&app, workspace_path.as_deref())?;
+    let stored_active = {
+        let _guard = lock.0.lock().await;
+        storage::get_active_environment_in_dir(&data_dir, &ws_key)?
+    };
+    variables::build_environment_bundle(&env_root, stored_active.as_deref())
+}
+
+#[tauri::command]
+async fn set_active_environment(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    workspace_path: Option<String>,
+    env_name: Option<String>,
+) -> Result<EnvironmentBundle, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let (env_root, ws_key, _) = resolve_environment_root(&app, workspace_path.as_deref())?;
+    let normalized = env_name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+
+    {
+        let _guard = lock.0.lock().await;
+        storage::set_active_environment_in_dir(&data_dir, &ws_key, normalized.clone())?;
+    }
+
+    variables::build_environment_bundle(&env_root, normalized.as_deref())
+}
+
+#[tauri::command]
+async fn save_environment(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    workspace_path: Option<String>,
+    previous_name: Option<String>,
+    environment: EnvironmentFile,
+    select_after_save: bool,
+) -> Result<EnvironmentBundle, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let (env_root, ws_key, _) = resolve_environment_root(&app, workspace_path.as_deref())?;
+
+    variables::save_environment_file(&env_root, previous_name.as_deref(), &environment)?;
+
+    let next_active = {
+        let _guard = lock.0.lock().await;
+        let current = storage::get_active_environment_in_dir(&data_dir, &ws_key)?;
+        let should_update = select_after_save
+            || current
+                .as_deref()
+                .zip(previous_name.as_deref())
+                .map(|(cur, prev)| cur.eq_ignore_ascii_case(prev))
+                .unwrap_or(false);
+
+        if should_update {
+            let clean = Some(environment.name.trim().to_string());
+            storage::set_active_environment_in_dir(&data_dir, &ws_key, clean.clone())?;
+            clean
+        } else {
+            current
+        }
+    };
+
+    variables::build_environment_bundle(&env_root, next_active.as_deref())
+}
+
+#[tauri::command]
+async fn delete_environment(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    workspace_path: Option<String>,
+    name: String,
+) -> Result<EnvironmentBundle, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let (env_root, ws_key, _) = resolve_environment_root(&app, workspace_path.as_deref())?;
+
+    variables::delete_environment_file(&env_root, &name)?;
+
+    let next_active = {
+        let _guard = lock.0.lock().await;
+        let current = storage::get_active_environment_in_dir(&data_dir, &ws_key)?;
+        if current
+            .as_deref()
+            .map(|c| c.eq_ignore_ascii_case(name.trim()))
+            .unwrap_or(false)
+        {
+            storage::set_active_environment_in_dir(&data_dir, &ws_key, None)?;
+            None
+        } else {
+            current
+        }
+    };
+
+    variables::build_environment_bundle(&env_root, next_active.as_deref())
+}
+
+#[tauri::command]
+async fn load_dotenv_secrets(
+    app: AppHandle,
+    workspace_path: Option<String>,
+    env_name: Option<String>,
+) -> Result<BTreeMap<String, String>, String> {
+    let (env_root, _, _) = resolve_environment_root(&app, workspace_path.as_deref())?;
+    Ok(variables::load_dotenv_secret_file(
+        &env_root,
+        env_name.as_deref(),
+    ))
+}
+
+#[tauri::command]
+async fn save_dotenv_secrets(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    workspace_path: Option<String>,
+    env_name: Option<String>,
+    variables_map: BTreeMap<String, String>,
+) -> Result<EnvironmentBundle, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let (env_root, ws_key, is_team_repo) =
+        resolve_environment_root(&app, workspace_path.as_deref())?;
+
+    variables::save_dotenv_secret_file(
+        &env_root,
+        env_name.as_deref(),
+        &variables_map,
+        is_team_repo,
+    )?;
+
+    let active = {
+        let _guard = lock.0.lock().await;
+        storage::get_active_environment_in_dir(&data_dir, &ws_key)?
+    };
+    variables::build_environment_bundle(&env_root, active.as_deref())
 }
 
 #[tauri::command]
@@ -290,6 +459,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             send_http_request,
             get_app_state,
+            get_environment_bundle,
+            set_active_environment,
+            save_environment,
+            delete_environment,
+            load_dotenv_secrets,
+            save_dotenv_secrets,
             set_active_workspace,
             reload_workspace,
             load_workspace_drafts,

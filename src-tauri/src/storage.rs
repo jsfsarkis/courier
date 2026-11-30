@@ -78,6 +78,31 @@ pub fn save_app_state_to_dir(data_dir: &Path, state: &AppPersistentState) -> Res
     write_json_atomic(data_dir, APP_STATE_FILE, state)
 }
 
+pub fn get_active_environment_in_dir(
+    data_dir: &Path,
+    workspace_key: &str,
+) -> Result<Option<String>, String> {
+    let state = load_app_state_from_dir(data_dir).unwrap_or_default();
+    if let Some(entry) = state.active_env_by_workspace.get(workspace_key) {
+        return Ok(entry.clone());
+    }
+    Ok(state.active_environment)
+}
+
+pub fn set_active_environment_in_dir(
+    data_dir: &Path,
+    workspace_key: &str,
+    env_name: Option<String>,
+) -> Result<AppPersistentState, String> {
+    let mut state = load_app_state_from_dir(data_dir).unwrap_or_default();
+    state
+        .active_env_by_workspace
+        .insert(workspace_key.to_string(), env_name.clone());
+    state.active_environment = env_name;
+    save_app_state_to_dir(data_dir, &state)?;
+    Ok(state)
+}
+
 /// Updates `active_workspace_path` (`None` for Scratchpad) and bumps Team Folders to the top of `recent_workspaces`.
 pub fn update_active_workspace_in_dir(
     data_dir: &Path,
