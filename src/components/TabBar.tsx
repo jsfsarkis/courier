@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import {
   Columns2,
-  Globe,
-  KeyRound,
   Moon,
   PanelLeft,
   Plus,
@@ -15,13 +13,13 @@ import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
 import { isApplePlatform, isMacOverlayWindow } from "../lib/platform";
 import { useAppStore } from "../store/useAppStore";
+import { EnvironmentPopover } from "./EnvironmentPopover";
 import { GitSyncPopover } from "./GitSyncPopover";
 
 export function TabBar() {
   const tabs = useAppStore((s) => s.tabs);
   const activeTabId = useAppStore((s) => s.activeTabId);
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
-  const environmentBundle = useAppStore((s) => s.environmentBundle);
   const theme = useAppStore((s) => s.theme);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
   const splitDirection = useAppStore((s) => s.splitDirection);
@@ -31,8 +29,6 @@ export function TabBar() {
   const closeOtherTabs = useAppStore((s) => s.closeOtherTabs);
   const closeAllTabs = useAppStore((s) => s.closeAllTabs);
   const renameTab = useAppStore((s) => s.renameTab);
-  const selectEnvironmentAction = useAppStore((s) => s.selectEnvironmentAction);
-  const openEnvModal = useAppStore((s) => s.openEnvModal);
   const openCommandPalette = useAppStore((s) => s.openCommandPalette);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
@@ -54,7 +50,6 @@ export function TabBar() {
   }, [contextMenu]);
 
   const isTeamWorkspace = Boolean(activeWorkspacePath);
-  const resolvedVarCount = Object.keys(environmentBundle.resolved_variables).length;
   const isMac = isApplePlatform();
   const macOverlay = isMacOverlayWindow();
 
@@ -214,42 +209,7 @@ export function TabBar() {
 
         <GitSyncPopover />
 
-        <div className="flex h-7 items-center rounded border border-zinc-800 bg-zinc-900/80 px-2 gap-1.5">
-          <Globe
-            className={`h-3 w-3 shrink-0 ${
-              environmentBundle.active_environment ? "text-emerald-400" : "text-zinc-500"
-            }`}
-          />
-          <select
-            aria-label="Active Environment"
-            value={environmentBundle.active_environment ?? ""}
-            onChange={(e) =>
-              void selectEnvironmentAction(e.target.value ? e.target.value : null)
-            }
-            className="h-6 max-w-32 cursor-pointer bg-transparent text-xs text-zinc-200 focus:outline-none"
-          >
-            <option value="" className="bg-zinc-900 text-zinc-400">
-              No Env
-            </option>
-            {environmentBundle.environments.map((env) => (
-              <option key={env.name} value={env.name} className="bg-zinc-900 text-zinc-100">
-                {env.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => openEnvModal("environments")}
-          title="Manage Environments & .env Secrets (Cmd/Ctrl+Shift+E)"
-          className="flex h-7 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/80 px-2 text-xs text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-        >
-          <KeyRound className="h-3 w-3 text-emerald-400" />
-          {resolvedVarCount > 0 && (
-            <span className="font-mono text-[10px] text-zinc-400">{resolvedVarCount}</span>
-          )}
-        </button>
+        <EnvironmentPopover />
       </div>
 
       <div className="h-4 w-px bg-zinc-800/80 mx-0.5 shrink-0" />
