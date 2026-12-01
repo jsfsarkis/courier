@@ -78,9 +78,15 @@ cd src-tauri && cargo test
 ```bash
 npm run tauri build
 ```
-Outputs native bundles under `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS; `.deb` / `.AppImage` on Linux).
+Outputs native bundles under `src-tauri/target/release/bundle/` (`.app` / `.dmg` on macOS; `.deb` / `.rpm` / `.AppImage` on Linux; `-setup.exe` / `.msi` on Windows).
 
 > **Note for unsigned macOS builds:** When sharing an un-notarized `.dmg` with teammates, run `xattr -cr /Applications/Courier.app` once after dragging **Courier** to `/Applications` so macOS Gatekeeper clears the download quarantine attribute.
+
+### CI/CD & GitHub Releases
+GitHub Actions (`.github/workflows/release.yml`) runs automatically:
+- **Pull requests to `master`:** Runs frontend unit tests, TypeScript/Vite production build checks, and Rust unit/integration tests.
+- **Every push to `master`:** After tests pass, builds native installers in parallel for **macOS** (Apple Silicon `_aarch64.dmg` + Intel `_x64.dmg`), **Linux x64** (`.deb`, `.rpm`, `.AppImage`), and **Windows x64** (`-setup.exe`, `.msi`), then creates or updates the GitHub Release matching `"version"` in `src-tauri/tauri.conf.json` (e.g. `v0.1.0`).
+- **Cutting a new version:** Bump `"version"` in `src-tauri/tauri.conf.json` (and optionally `package.json` / `src-tauri/Cargo.toml`) before pushing to `master` to publish a fresh versioned release while leaving prior releases intact.
 
 ---
 

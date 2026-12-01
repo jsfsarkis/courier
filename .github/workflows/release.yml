@@ -1,0 +1,267 @@
+name: CI & Release
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+  workflow_dispatch:
+
+# Serialize master release runs so concurrent pushes never race on the same release tag,
+# while immediately cancelling superseded pull_request runs.
+concurrency:
+  group: ci-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Test (Frontend & Rust)
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read version from tauri.conf.json
+        id: meta
+        run: |
+          VERSION="$(jq -r '.version' src-tauri/tauri.conf.json)"
+          if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
+            echo "::error::Missing version in src-tauri/tauri.conf.json"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: test-linux-x64
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend unit tests & production typecheck/build
+        run: |
+          npm test
+          npm run build
+
+      - name: Run Rust unit & integration tests
+        working-directory: src-tauri
+        run: cargo test
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: macOS Apple Silicon
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            bundles: src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+
+          - label: macOS Intel
+            platform: macos-latest
+            target: x86_64-apple-darwin
+            bundles: src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+
+          - label: Linux x64
+            platform: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            bundles: |
+              src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+              src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/rpm/*.rpm
+              src-tauri/target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+
+          - label: Windows x64
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            bundles: |
+              src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+              src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+          key: build-${{ matrix.target }}
+
+      - name: Install Linux bundling dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            xdg-utils \
+            libfuse2t64
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # Omit tagName/releaseId here so matrix legs only compile bundles;
+      # the downstream `release` job publishes atomically once all platforms succeed.
+      - name: Build Tauri bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Required on Ubuntu 24.04 so linuxdeploy runs without FUSE mount privileges
+          # and skips stripping .relr.dyn sections in modern glibc libraries.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          NO_STRIP: "true"
+        with:
+          args: --target ${{ matrix.target }}
+
+      - name: Upload installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundles-${{ matrix.target }}
+          if-no-files-found: error
+          path: ${{ matrix.bundles }}
+
+  release:
+    name: Publish GitHub Release
+    needs: [test, build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all platform bundles
+        uses: actions/download-artifact@v4
+        with:
+          pattern: bundles-*
+          path: raw-bundles
+          merge-multiple: true
+
+      - name: Collect flat release assets
+        run: |
+          mkdir -p dist-assets
+          find raw-bundles -type f -exec cp -v {} dist-assets/ \;
+          if [ -z "$(ls -A dist-assets)" ]; then
+            echo "::error::No installer assets found to publish"
+            exit 1
+          fi
+          ls -lh dist-assets
+
+      - name: Create or update GitHub Release (${{ needs.test.outputs.tag }})
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.test.outputs.tag }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: |
+          SHORT_SHA="${GITHUB_SHA::7}"
+
+          # Move (or create) the exact version tag (e.g. v0.1.0) to the latest master commit.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -fa "$TAG" -m "Courier $TAG ($SHORT_SHA)" "$GITHUB_SHA"
+          git push -f origin "refs/tags/$TAG"
+
+          # Find the most recent prior release tag (excluding $TAG itself) for changelog generation.
+          PREV_TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+            --jq "[.[] | select(.tag_name != \"$TAG\" and .draft == false)][0].tag_name // empty")"
+
+          if [ -n "$PREV_TAG" ]; then
+            CHANGELOG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              -f previous_tag_name="$PREV_TAG" \
+              --jq '.body')"
+          elif ! gh release view "$TAG" >/dev/null 2>&1; then
+            CHANGELOG="$(gh api "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="$TAG" \
+              --jq '.body')"
+          else
+            CHANGELOG="$(printf "## Recent Changes\n\n%s\n" \
+              "$(git log --no-merges -n 30 --pretty=format:'* %s (%h)')")"
+          fi
+
+          {
+            printf "Built automatically from \`master\` at commit [\`%s\`](https://github.com/%s/commit/%s).\n\n" \
+              "$SHORT_SHA" "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+            printf "### Install Notes\n"
+            printf -- "- **macOS:** \`_aarch64.dmg\` for Apple Silicon (M-series) · \`_x64.dmg\` for Intel Macs. For unsigned builds, run \`xattr -cr /Applications/Courier.app\` once after copying **Courier** to \`/Applications\`.\n"
+            printf -- "- **Linux (x64):** \`.deb\` (Ubuntu/Debian), \`.rpm\` (Fedora/RHEL), or \`.AppImage\`.\n"
+            printf -- "- **Windows (x64):** \`-setup.exe\` (NSIS installer) or \`.msi\` (MSI installer).\n\n"
+            printf -- "---\n\n"
+            printf "%s\n" "$CHANGELOG"
+          } > /tmp/release-notes.md
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Updating existing release $TAG with refreshed assets..."
+            gh release upload "$TAG" dist-assets/* --clobber
+            gh release edit "$TAG" \
+              --title "Courier $TAG" \
+              --notes-file /tmp/release-notes.md \
+              --draft=false \
+              --latest
+          else
+            echo "Creating new release $TAG..."
+            gh release create "$TAG" dist-assets/* \
+              --verify-tag \
+              --title "Courier $TAG" \
+              --notes-file /tmp/release-notes.md \
+              --latest
+          fi

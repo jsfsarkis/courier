@@ -23,11 +23,21 @@ impl CmdOutput {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) -> Result<CmdOutput, String> {
-    let output = Command::new("git")
-        .current_dir(cwd)
+    let mut cmd = Command::new("git");
+    cmd.current_dir(cwd)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("LC_ALL", "C")
+        .env("LC_ALL", "C");
+
+    // Prevent flashing a console window on Windows GUI builds when invoking system `git`.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let output = cmd
         .output()
         .map_err(|e| format!("Failed invoking system `git`: {e}"))?;
 
