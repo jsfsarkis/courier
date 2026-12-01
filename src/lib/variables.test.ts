@@ -3,6 +3,7 @@ import {
   analyzeRequestVariables,
   extractVariableTokens,
   interpolateText,
+  tokenizeUrlForHighlight,
 } from "./variables";
 import { createDefaultRequestSpec, type ResolvedVariable } from "../types";
 
@@ -70,5 +71,16 @@ describe("frontend variable resolution & diagnostics", () => {
     expect(prodDiag.resolvedUrlPreview).toBe(
       "https://api.example.com/api/v2/users?page={{page_num}}",
     );
+  });
+
+  it("tokenizes display URLs character-for-character for inline variable and path highlights", () => {
+    const raw = "<<base_url>>:8080/api/:version/users?key={{missing_key}}";
+    const tokens = tokenizeUrlForHighlight(raw, stagingVars, [
+      { key: "version", value: "v2", active: true, description: "" },
+    ]);
+    expect(tokens.map((t) => t.raw).join("")).toBe(raw);
+    expect(tokens.find((t) => t.raw === "<<base_url>>")?.kind).toBe("var-resolved");
+    expect(tokens.find((t) => t.raw === ":version")?.kind).toBe("path-param-set");
+    expect(tokens.find((t) => t.raw === "{{missing_key}}")?.kind).toBe("var-unresolved");
   });
 });

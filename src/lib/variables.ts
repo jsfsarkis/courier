@@ -261,3 +261,105 @@ export function analyzeRequestVariables(
     hasDynamicUrl,
   };
 }
+
+export interface UrlHighlightToken {
+  kind: "text" | "var-resolved" | "var-unresolved" | "path-param-set" | "path-param-empty";
+  raw: string;
+  name?: string;
+  resolvedValue?: string;
+  source?: string;
+}
+
+const URL_TOKEN_REGEX = /(\{\{\s*[^{}\s][^{}]*?\s*\}\}|<<\s*[^<>\s][^<>]*?\s*>>|\/:[A-Za-z_][A-Za-z0-9_-]*)/g;
+
+/**
+ * Splits a display URL into character-exact highlight tokens (`join("") === input`) so a
+ * monospace backdrop overlay aligns glyph-for-glyph with the editable `<input>`.
+ */
+export function tokenizeUrlForHighlight(
+  displayUrl: string,
+  resolvedVars: Record<string, ResolvedVariable>,
+  pathParams: RequestSpec["path_params"] = [],
+): UrlHighlightToken[] {
+  if (!displayUrl) {
+    return [];
+  }
+
+  const queryOrHashStart = (() => {
+    const idx = displayUrl.search(/[?#]/);
+    return idx >= 0 ? idx : displayUrl.length;
+  })();
+
+  const pathParamMap = new Map<string, string>();
+  for (const p of pathParams) {
+    if (p.active && p.key.trim()) {
+      pathParamMap.set(
+        p.key.trim().replace(/^:/, ""),
+        interpolateText(p.value, resolvedVars),
+      );
+    }
+  }
+
+  const out: UrlHighlightToken[] = [];
+  let cursor = 0;
+  URL_TOKEN_REGEX.lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = URL_TOKEN_REGEX.exec(displayUrl)) !== null) {
+    const start = match.index;
+    const token = match[0];
+
+    if (token.startsWith("/:")) {
+      // Only treat `/:param` as a path parameter before `?` / `#`, keeping the leading `/` plain text.
+      if (start >= queryOrHashStart) {
+        continue;
+      }
+      if (start + 1 > cursor) {
+        out.push({ kind: "text", raw: displayUrl.slice(cursor, start + 1) });
+      }
+      const paramRaw = token.slice(1);
+      const paramKey = paramRaw.slice(1);
+      const val = pathParamMap.get(paramKey) ?? "";
+      out.push({
+        kind: val.trim() ? "path-param-set" : "path-param-empty",
+        raw: paramRaw,
+        name: paramKey,
+        resolvedValue: val || undefined,
+      });
+      cursor = start + token.length;
+      continue;
+    }
+
+    if (start > cursor) {
+      out.push({ kind: "text", raw: displayUrl.slice(cursor, start) });
+    }
+
+    const innerName = token.startsWith("{{")
+      ? token.slice(2, -2).trim()
+      : token.slice(2, -2).trim();
+    const entry = resolvedVars[innerName];
+
+    if (entry !== undefined) {
+      out.push({
+        kind: "var-resolved",
+        raw: token,
+        name: innerName,
+        resolvedValue: entry.value,
+        source: entry.source,
+      });
+    } else {
+      out.push({
+        kind: "var-unresolved",
+        raw: token,
+        name: innerName,
+      });
+    }
+    cursor = start + token.length;
+  }
+
+  if (cursor < displayUrl.length) {
+    out.push({ kind: "text", raw: displayUrl.slice(cursor) });
+  }
+
+  return out;
+}
