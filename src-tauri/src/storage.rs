@@ -11,12 +11,20 @@ use crate::models::{
 };
 
 pub const MAX_HISTORY_ENTRIES: usize = 100;
+pub const LOCAL_COLLECTIONS_SUBDIR: &str = "collections";
 const MAX_RECENT_WORKSPACES: usize = 15;
 
 const SCRATCHPAD_FILE: &str = "scratchpad.json";
 const HISTORY_FILE: &str = "history.json";
 const APP_STATE_FILE: &str = "app_state.json";
 const WORKSPACE_DRAFTS_FILE: &str = "workspace_drafts.json";
+
+/// Returns true when `workspace_path` is strictly nested inside `<data_dir>/collections/`.
+pub fn is_local_collection_path(data_dir: &Path, workspace_path: &str) -> bool {
+    let collections_root = data_dir.join(LOCAL_COLLECTIONS_SUBDIR);
+    let candidate = Path::new(workspace_path);
+    candidate != collections_root && candidate.starts_with(&collections_root)
+}
 
 pub fn default_scratchpad_state() -> ScratchpadState {
     let tab_id = Uuid::new_v4().to_string();
@@ -71,7 +79,12 @@ pub fn load_app_state_from_dir(data_dir: &Path) -> Result<AppPersistentState, St
     }
     let raw = fs::read_to_string(&path)
         .map_err(|e| format!("Failed reading {}: {e}", path.display()))?;
-    serde_json::from_str(&raw).map_err(|e| format!("Failed parsing {}: {e}", path.display()))
+    let mut state: AppPersistentState =
+        serde_json::from_str(&raw).map_err(|e| format!("Failed parsing {}: {e}", path.display()))?;
+    for ws in &mut state.recent_workspaces {
+        ws.is_local_collection = is_local_collection_path(data_dir, &ws.path);
+    }
+    Ok(state)
 }
 
 pub fn save_app_state_to_dir(data_dir: &Path, state: &AppPersistentState) -> Result<(), String> {
@@ -114,7 +127,7 @@ pub fn set_theme_in_dir(data_dir: &Path, theme: &str) -> Result<AppPersistentSta
     Ok(state)
 }
 
-/// Updates `active_workspace_path` (`None` for Scratchpad) and bumps Team Folders to the top of `recent_workspaces`.
+/// Updates `active_workspace_path` (`None` for Scratchpad) and bumps workspaces to the top of `recent_workspaces`.
 pub fn update_active_workspace_in_dir(
     data_dir: &Path,
     workspace_path: Option<(&str, &str)>,
@@ -132,6 +145,7 @@ pub fn update_active_workspace_in_dir(
                 RecentWorkspace {
                     path: path.to_string(),
                     name: name.to_string(),
+                    is_local_collection: is_local_collection_path(data_dir, path),
                 },
             );
             if state.recent_workspaces.len() > MAX_RECENT_WORKSPACES {
@@ -140,6 +154,36 @@ pub fn update_active_workspace_in_dir(
         }
     }
     save_app_state_to_dir(data_dir, &state)?;
+    Ok(state)
+}
+
+/// Removes `workspace_path` from `recent_workspaces` and saved drafts, deleting its directory only
+/// if it lives inside Courier's managed `<data_dir>/collections/` folder (never external team repos).
+pub fn remove_workspace_from_dir(
+    data_dir: &Path,
+    workspace_path: &str,
+) -> Result<AppPersistentState, String> {
+    let mut state = load_app_state_from_dir(data_dir).unwrap_or_default();
+    state.recent_workspaces.retain(|w| w.path != workspace_path);
+    state.active_env_by_workspace.remove(workspace_path);
+    if state.active_workspace_path.as_deref() == Some(workspace_path) {
+        state.active_workspace_path = None;
+    }
+    save_app_state_to_dir(data_dir, &state)?;
+
+    let mut all_drafts = load_all_workspace_drafts(data_dir).unwrap_or_default();
+    if all_drafts.remove(workspace_path).is_some() {
+        write_json_atomic(data_dir, WORKSPACE_DRAFTS_FILE, &all_drafts)?;
+    }
+
+    if is_local_collection_path(data_dir, workspace_path) {
+        let target = Path::new(workspace_path);
+        if target.is_dir() {
+            fs::remove_dir_all(target)
+                .map_err(|e| format!("Failed deleting local collection {}: {e}", target.display()))?;
+        }
+    }
+
     Ok(state)
 }
 
@@ -351,5 +395,37 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn local_collections_are_tagged_and_cleaned_up_without_touching_external_repos() {
+        let dir = make_temp_dir("local_col");
+        let local_col = dir.join(LOCAL_COLLECTIONS_SUBDIR).join("my-api");
+        let ext_repo = make_temp_dir("ext_repo");
+        fs::create_dir_all(&local_col).unwrap();
+        fs::write(local_col.join("collection.yaml"), "name: My API\n").unwrap();
+        fs::write(ext_repo.join("collection.yaml"), "name: Ext Repo\n").unwrap();
+
+        let local_str = local_col.to_string_lossy().to_string();
+        let ext_str = ext_repo.to_string_lossy().to_string();
+
+        update_active_workspace_in_dir(&dir, Some((&ext_str, "Ext Repo"))).unwrap();
+        let state = update_active_workspace_in_dir(&dir, Some((&local_str, "My API"))).unwrap();
+
+        assert!(state.recent_workspaces[0].is_local_collection);
+        assert!(!state.recent_workspaces[1].is_local_collection);
+
+        // Removing a managed local collection deletes its directory inside `collections/`.
+        let after_local = remove_workspace_from_dir(&dir, &local_str).unwrap();
+        assert_eq!(after_local.active_workspace_path, None);
+        assert!(!local_col.exists());
+
+        // Removing an external repo only unlinks it from recents without deleting user files.
+        let after_ext = remove_workspace_from_dir(&dir, &ext_str).unwrap();
+        assert!(after_ext.recent_workspaces.is_empty());
+        assert!(ext_repo.join("collection.yaml").is_file());
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&ext_repo);
     }
 }

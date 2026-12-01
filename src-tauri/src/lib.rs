@@ -298,6 +298,11 @@ async fn save_dotenv_secrets(
     variables::build_environment_bundle(&env_root, active.as_deref())
 }
 
+fn with_locality_flag(data_dir: &Path, mut snapshot: WorkspaceSnapshot) -> WorkspaceSnapshot {
+    snapshot.is_local_collection = storage::is_local_collection_path(data_dir, &snapshot.root_path);
+    snapshot
+}
+
 #[tauri::command]
 async fn set_active_workspace(
     app: AppHandle,
@@ -316,7 +321,7 @@ async fn set_active_workspace(
         }
         Some(path_str) => {
             let root = Path::new(&path_str);
-            let snapshot = workspace::load_workspace(root)?;
+            let snapshot = with_locality_flag(&data_dir, workspace::load_workspace(root)?);
             watcher::watch_workspace(&app, &watcher_state, Some(root))?;
             let _guard = lock.0.lock().await;
             storage::update_active_workspace_in_dir(
@@ -329,8 +334,15 @@ async fn set_active_workspace(
 }
 
 #[tauri::command]
-async fn reload_workspace(workspace_path: String) -> Result<WorkspaceSnapshot, String> {
-    workspace::load_workspace(Path::new(&workspace_path))
+async fn reload_workspace(
+    app: AppHandle,
+    workspace_path: String,
+) -> Result<WorkspaceSnapshot, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    Ok(with_locality_flag(
+        &data_dir,
+        workspace::load_workspace(Path::new(&workspace_path))?,
+    ))
 }
 
 #[tauri::command]
@@ -365,9 +377,9 @@ async fn save_collection_metadata(
 ) -> Result<WorkspaceSnapshot, String> {
     let root = Path::new(&workspace_path);
     workspace::save_collection_meta(root, &meta)?;
-    let snapshot = workspace::load_workspace(root)?;
 
     let data_dir = resolve_app_data_dir(&app)?;
+    let snapshot = with_locality_flag(&data_dir, workspace::load_workspace(root)?);
     let _guard = lock.0.lock().await;
     storage::update_active_workspace_in_dir(
         &data_dir,
@@ -388,13 +400,15 @@ async fn create_workspace_folder(
 
 #[tauri::command]
 async fn save_folder_metadata(
+    app: AppHandle,
     workspace_path: String,
     folder_rel_path: String,
     meta: CollectionMeta,
 ) -> Result<WorkspaceSnapshot, String> {
     let root = Path::new(&workspace_path);
     workspace::save_folder_meta(root, &folder_rel_path, &meta)?;
-    workspace::load_workspace(root)
+    let data_dir = resolve_app_data_dir(&app)?;
+    Ok(with_locality_flag(&data_dir, workspace::load_workspace(root)?))
 }
 
 #[tauri::command]
@@ -456,9 +470,12 @@ async fn import_collection_into_workspace(
     bundle: ImportedCollectionPayload,
 ) -> Result<WorkspaceSnapshot, String> {
     let root = Path::new(&workspace_path);
-    let snapshot = workspace::import_collection_bundle(root, &target_subfolder, &bundle)?;
-
     let data_dir = resolve_app_data_dir(&app)?;
+    let snapshot = with_locality_flag(
+        &data_dir,
+        workspace::import_collection_bundle(root, &target_subfolder, &bundle)?,
+    );
+
     let _guard = lock.0.lock().await;
     storage::update_active_workspace_in_dir(
         &data_dir,
@@ -466,6 +483,45 @@ async fn import_collection_into_workspace(
     )?;
 
     Ok(snapshot)
+}
+
+#[tauri::command]
+async fn create_local_collection_workspace(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    bundle: ImportedCollectionPayload,
+) -> Result<WorkspaceSnapshot, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let collections_dir = data_dir.join(storage::LOCAL_COLLECTIONS_SUBDIR);
+    let snapshot = workspace::create_local_collection_workspace(&collections_dir, &bundle)?;
+
+    let _guard = lock.0.lock().await;
+    storage::update_active_workspace_in_dir(
+        &data_dir,
+        Some((&snapshot.root_path, &snapshot.collection.name)),
+    )?;
+
+    Ok(snapshot)
+}
+
+#[tauri::command]
+async fn remove_workspace(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    watcher_state: State<'_, WorkspaceWatcherState>,
+    workspace_path: String,
+) -> Result<AppPersistentState, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let current_active = {
+        let _guard = lock.0.lock().await;
+        storage::load_app_state_from_dir(&data_dir)?
+            .active_workspace_path
+    };
+    if current_active.as_deref() == Some(workspace_path.as_str()) {
+        watcher::watch_workspace(&app, &watcher_state, None)?;
+    }
+    let _guard = lock.0.lock().await;
+    storage::remove_workspace_from_dir(&data_dir, &workspace_path)
 }
 
 #[tauri::command]
@@ -573,6 +629,8 @@ pub fn run() {
             rename_workspace_request,
             delete_workspace_request,
             import_collection_into_workspace,
+            create_local_collection_workspace,
+            remove_workspace,
             export_yaml_bundle_to_folder,
             read_local_text_file,
             write_local_text_file,

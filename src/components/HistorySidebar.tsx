@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  ArrowDownToLine,
   Check,
   ChevronDown,
   ChevronRight,
@@ -103,7 +104,9 @@ export function HistorySidebar() {
   const history = useAppStore((s) => s.history);
 
   const switchWorkspace = useAppStore((s) => s.switchWorkspace);
+  const removeWorkspaceAction = useAppStore((s) => s.removeWorkspaceAction);
   const openTeamFolderDialog = useAppStore((s) => s.openTeamFolderDialog);
+  const openImportExportModal = useAppStore((s) => s.openImportExportModal);
   const setSidebarTab = useAppStore((s) => s.setSidebarTab);
   const openWorkspaceRequest = useAppStore((s) => s.openWorkspaceRequest);
   const createFolderAction = useAppStore((s) => s.createFolderAction);
@@ -128,6 +131,14 @@ export function HistorySidebar() {
 
   const isTeamWorkspace = Boolean(activeWorkspacePath && workspaceSnapshot);
   const activeTab = tabs.find((t) => t.id === activeTabId);
+  const localCollections = useMemo(
+    () => recentWorkspaces.filter((w) => w.is_local_collection),
+    [recentWorkspaces],
+  );
+  const teamFolders = useMemo(
+    () => recentWorkspaces.filter((w) => !w.is_local_collection),
+    [recentWorkspaces],
+  );
 
   const dirtyRelPaths = useMemo(() => {
     const set = new Set<string>();
@@ -472,7 +483,7 @@ export function HistorySidebar() {
         )}
 
         {switcherOpen && (
-          <div className="absolute left-2 right-2 top-9 z-40 mt-1 rounded-md border border-zinc-800 bg-zinc-900 p-1 shadow-xl">
+          <div className="absolute left-2 right-2 top-9 z-40 mt-1 max-h-96 overflow-y-auto rounded-md border border-zinc-800 bg-zinc-900 p-1 shadow-xl">
             <button
               type="button"
               onClick={() => {
@@ -488,23 +499,62 @@ export function HistorySidebar() {
               {!isTeamWorkspace && <Check className="h-3.5 w-3.5 text-indigo-400" />}
             </button>
 
-            {recentWorkspaces.length > 0 && (
+            {localCollections.length > 0 && (
+              <>
+                <div className="my-1 border-t border-zinc-800" />
+                <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Local Collections
+                </div>
+                {localCollections.map((ws) => {
+                  const current = ws.path === activeWorkspacePath;
+                  return (
+                    <div
+                      key={ws.path}
+                      onClick={() => {
+                        setSwitcherOpen(false);
+                        void switchWorkspace(ws.path);
+                      }}
+                      className="group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded px-2 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">{ws.name}</div>
+                      </div>
+                      {current && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-indigo-400 group-hover:hidden" />
+                      )}
+                      <button
+                        type="button"
+                        title="Delete Local Collection"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void removeWorkspaceAction(ws.path);
+                        }}
+                        className="hidden rounded p-0.5 text-zinc-500 hover:bg-zinc-700 hover:text-rose-400 group-hover:block"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </>
+            )}
+
+            {teamFolders.length > 0 && (
               <>
                 <div className="my-1 border-t border-zinc-800" />
                 <div className="px-2 py-1 text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                   Team Folders
                 </div>
-                {recentWorkspaces.map((ws) => {
+                {teamFolders.map((ws) => {
                   const current = ws.path === activeWorkspacePath;
                   return (
-                    <button
+                    <div
                       key={ws.path}
-                      type="button"
                       onClick={() => {
                         setSwitcherOpen(false);
                         void switchWorkspace(ws.path);
                       }}
-                      className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                      className="group flex w-full cursor-pointer items-center justify-between gap-1.5 rounded px-2 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="truncate font-medium">{ws.name}</div>
@@ -512,14 +562,38 @@ export function HistorySidebar() {
                           {ws.path}
                         </div>
                       </div>
-                      {current && <Check className="h-3.5 w-3.5 shrink-0 text-indigo-400" />}
-                    </button>
+                      {current && (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-indigo-400 group-hover:hidden" />
+                      )}
+                      <button
+                        type="button"
+                        title="Remove from Recent Folders"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void removeWorkspaceAction(ws.path);
+                        }}
+                        className="hidden rounded p-0.5 text-zinc-500 hover:bg-zinc-700 hover:text-zinc-200 group-hover:block"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
                   );
                 })}
               </>
             )}
 
             <div className="my-1 border-t border-zinc-800" />
+            <button
+              type="button"
+              onClick={() => {
+                setSwitcherOpen(false);
+                openImportExportModal("import");
+              }}
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5 text-indigo-400" />
+              <span>Import Collection...</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -562,14 +636,22 @@ export function HistorySidebar() {
           </button>
         </div>
       ) : (
-        <div className="border-b border-zinc-800/70 p-2">
+        <div className="grid grid-cols-2 gap-1.5 border-b border-zinc-800/70 p-2">
           <button
             type="button"
             onClick={() => void openTeamFolderDialog()}
-            className="flex h-7 w-full items-center justify-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-500/50 hover:bg-zinc-900 hover:text-zinc-100"
+            className="flex h-7 items-center justify-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-500/50 hover:bg-zinc-900 hover:text-zinc-100"
           >
-            <FolderOpen className="h-3.5 w-3.5 text-indigo-400" />
-            <span>Open YAML Team Folder</span>
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+            <span className="truncate">Open Folder</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => openImportExportModal("import")}
+            className="flex h-7 items-center justify-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-500/50 hover:bg-zinc-900 hover:text-zinc-100"
+          >
+            <ArrowDownToLine className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+            <span className="truncate">Import</span>
           </button>
         </div>
       )}

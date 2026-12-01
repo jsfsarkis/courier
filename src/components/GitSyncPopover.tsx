@@ -14,6 +14,7 @@ import { useAppStore } from "../store/useAppStore";
 
 export function GitSyncPopover() {
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
+  const workspaceSnapshot = useAppStore((s) => s.workspaceSnapshot);
   const gitStatus = useAppStore((s) => s.gitStatus);
   const gitSyncing = useAppStore((s) => s.gitSyncing);
   const lastGitResult = useAppStore((s) => s.lastGitResult);
@@ -27,11 +28,10 @@ export function GitSyncPopover() {
   const [commitMessage, setCommitMessage] = useState("chore(api): update request specs");
   const [showDetails, setShowDetails] = useState(false);
 
-  if (!activeWorkspacePath) {
+  const isRepo = Boolean(gitStatus?.is_repo);
+  if (!activeWorkspacePath || (workspaceSnapshot?.is_local_collection && !isRepo)) {
     return null;
   }
-
-  const isRepo = Boolean(gitStatus?.is_repo);
   const dirtyCount = gitStatus?.dirty_files.length ?? 0;
   const ahead = gitStatus?.ahead ?? 0;
   const behind = gitStatus?.behind ?? 0;

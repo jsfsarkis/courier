@@ -131,6 +131,7 @@ export interface FolderEntry {
 export interface WorkspaceSnapshot {
   root_path: string;
   is_scratchpad: boolean;
+  is_local_collection?: boolean;
   collection: CollectionMeta;
   folders: FolderEntry[];
   requests: RequestEntry[];
@@ -141,6 +142,7 @@ export interface WorkspaceSnapshot {
 export interface RecentWorkspace {
   path: string;
   name: string;
+  is_local_collection?: boolean;
 }
 
 export interface AppPersistentState {

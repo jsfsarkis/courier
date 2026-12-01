@@ -63,6 +63,7 @@ pub fn load_workspace(root: &Path) -> Result<WorkspaceSnapshot, String> {
     Ok(WorkspaceSnapshot {
         root_path: root.to_string_lossy().to_string(),
         is_scratchpad: false,
+        is_local_collection: false,
         collection,
         folders,
         requests,
@@ -533,6 +534,36 @@ pub fn export_bundle_to_yaml_dir(
     write_bundle_entries(dest_root, "", &bundle.folders, &bundle.requests)
 }
 
+/// Creates a new standalone collection workspace directory inside `collections_parent` (with
+/// automatic `-2`, `-3` collision suffixing) and writes the full `.yaml` hierarchy to disk.
+pub fn create_local_collection_workspace(
+    collections_parent: &Path,
+    bundle: &ImportedCollectionPayload,
+) -> Result<WorkspaceSnapshot, String> {
+    fs::create_dir_all(collections_parent).map_err(|e| {
+        format!(
+            "Failed creating local collections directory {}: {e}",
+            collections_parent.display()
+        )
+    })?;
+
+    let raw_slug = slugify_name(&bundle.collection.name);
+    let base_slug = if raw_slug == "request"
+        && !bundle.collection.name.trim().eq_ignore_ascii_case("request")
+    {
+        "imported-collection".to_string()
+    } else {
+        raw_slug
+    };
+
+    let target_dir = next_available_dir(collections_parent, &base_slug);
+    export_bundle_to_yaml_dir(&target_dir, bundle)?;
+
+    let mut snapshot = load_workspace(&target_dir)?;
+    snapshot.is_local_collection = true;
+    Ok(snapshot)
+}
+
 fn write_bundle_entries(
     root: &Path,
     prefix: &str,
@@ -910,5 +941,38 @@ mod tests {
         assert_eq!(second.requests.len(), 2);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn creates_isolated_local_collection_workspaces_with_collision_suffixes() {
+        let collections_parent = make_temp_workspace("local_collections");
+        let bundle = ImportedCollectionPayload {
+            collection: CollectionMeta {
+                name: "Payments API".into(),
+                ..Default::default()
+            },
+            folders: Vec::new(),
+            requests: vec![RequestEntry {
+                rel_path: "charge.yaml".into(),
+                spec: RequestSpec {
+                    name: "Create Charge".into(),
+                    method: "POST".into(),
+                    url: "https://api.example.com/v1/charges".into(),
+                    ..Default::default()
+                },
+            }],
+        };
+
+        let first = create_local_collection_workspace(&collections_parent, &bundle).unwrap();
+        assert!(first.is_local_collection);
+        assert!(first.root_path.ends_with("payments-api"));
+        assert_eq!(first.collection.name, "Payments API");
+        assert_eq!(first.requests.len(), 1);
+
+        let second = create_local_collection_workspace(&collections_parent, &bundle).unwrap();
+        assert!(second.is_local_collection);
+        assert!(second.root_path.ends_with("payments-api-2"));
+
+        let _ = fs::remove_dir_all(&collections_parent);
     }
 }

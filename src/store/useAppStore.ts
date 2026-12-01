@@ -3,6 +3,7 @@ import type { ImportedCollectionBundle } from "../lib/converters/hoppscotch";
 import { areRequestSpecsEqual, parentFolderFromRelPath } from "../lib/inheritance";
 import {
   clearHistory,
+  createLocalCollectionWorkspace,
   createWorkspaceFolder,
   createWorkspaceRequest,
   deleteEnvironment,
@@ -22,6 +23,7 @@ import {
   loadWorkspaceDrafts,
   pickWorkspaceDirectory,
   reloadWorkspace,
+  removeWorkspace,
   renameWorkspaceFolder,
   renameWorkspaceRequest,
   saveCollectionMetadata,
@@ -65,6 +67,10 @@ export type SplitDirection = "horizontal" | "vertical";
 export type SidebarTab = "collection" | "history";
 export type EnvModalTab = "environments" | "secrets" | "effective";
 export type ImportExportMode = "import" | "export";
+export type ImportDestinationOptions =
+  | { kind: "local" }
+  | { kind: "current"; targetSubfolder?: string }
+  | { kind: "custom"; folderPath: string; targetSubfolder?: string };
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSaveFn: (() => Promise<void>) | null = null;
@@ -130,6 +136,18 @@ function makeFreshTab(isTeamWorkspace: boolean, overrides?: Partial<RequestSpec>
   };
 }
 
+/** True when `tab` is an unedited `Untitled Request` placeholder safe to replace on first sidebar click. */
+function isUntouchedBlankTab(tab: OpenTab, hasLiveResponse: boolean): boolean {
+  if (tab.relPath !== null || tab.savedSpec !== null || hasLiveResponse) {
+    return false;
+  }
+  const baseline = createDefaultRequestSpec({ auth: tab.spec.auth });
+  return (
+    (tab.spec.auth.type === "none" || tab.spec.auth.type === "inherit") &&
+    areRequestSpecsEqual(tab.spec, baseline)
+  );
+}
+
 const EMPTY_ENV_BUNDLE: EnvironmentBundle = {
   active_environment: null,
   environments: [],
@@ -177,7 +195,11 @@ interface AppStoreState {
   splitDirection: SplitDirection;
 
   hydrate: () => Promise<void>;
-  switchWorkspace: (workspacePath: string | null) => Promise<void>;
+  switchWorkspace: (
+    workspacePath: string | null,
+    options?: { openFirstRequest?: boolean },
+  ) => Promise<void>;
+  removeWorkspaceAction: (workspacePath: string) => Promise<void>;
   openTeamFolderDialog: () => Promise<void>;
   reloadActiveWorkspace: () => Promise<void>;
   setSidebarTab: (tab: SidebarTab) => void;
@@ -199,6 +221,8 @@ interface AppStoreState {
 
   newTab: (initialSpec?: Partial<RequestSpec>) => void;
   closeTab: (tabId: string) => void;
+  closeOtherTabs: (keepTabId: string) => void;
+  closeAllTabs: () => void;
   selectTab: (tabId: string) => void;
   renameTab: (tabId: string, name: string) => Promise<void>;
   openWorkspaceRequest: (relPath: string) => void;
@@ -248,7 +272,7 @@ interface AppStoreState {
   applyImportedRequestToTab: (spec: RequestSpec) => void;
   importCollectionAction: (
     bundle: ImportedCollectionBundle,
-    targetSubfolder?: string,
+    destination?: ImportDestinationOptions,
   ) => Promise<void>;
 
   saveLiveResponseAsExample: (exampleName: string) => void;
@@ -332,7 +356,8 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     set({ initialized: true });
   },
 
-  switchWorkspace: async (workspacePath) => {
+  switchWorkspace: async (workspacePath, options) => {
+    const openFirstRequest = options?.openFirstRequest ?? true;
     await flushPendingSave();
 
     if (!workspacePath) {
@@ -405,7 +430,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     }
 
     if (reconciledTabs.length === 0) {
-      const firstEntry = snapshot?.requests[0];
+      const firstEntry = openFirstRequest ? snapshot?.requests[0] : undefined;
       if (firstEntry) {
         reconciledTabs.push({
           id: crypto.randomUUID(),
@@ -437,6 +462,20 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       sidebarTab: "collection",
     });
     scheduleTabsPersist(workspacePath, reconciledTabs, activeTabId);
+  },
+
+  removeWorkspaceAction: async (workspacePath) => {
+    const wasActive = get().activeWorkspacePath === workspacePath;
+    if (wasActive) {
+      await flushPendingSave();
+    }
+    const updatedState = await removeWorkspace(workspacePath);
+    if (wasActive) {
+      await get().switchWorkspace(null);
+      set({ recentWorkspaces: updatedState.recent_workspaces });
+    } else {
+      set({ recentWorkspaces: updatedState.recent_workspaces });
+    }
   },
 
   openTeamFolderDialog: async () => {
@@ -566,6 +605,37 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     scheduleTabsPersist(activeWorkspacePath, nextTabs, nextActiveId);
   },
 
+  closeOtherTabs: (keepTabId) => {
+    const { tabs, activeWorkspacePath, responseByTab, errorByTab } = get();
+    const kept = tabs.find((t) => t.id === keepTabId);
+    if (!kept) {
+      return;
+    }
+    const nextTabs = [kept];
+    set({
+      tabs: nextTabs,
+      activeTabId: kept.id,
+      responseByTab: responseByTab[kept.id]
+        ? { [kept.id]: responseByTab[kept.id] }
+        : {},
+      errorByTab: errorByTab[kept.id] ? { [kept.id]: errorByTab[kept.id] } : {},
+    });
+    scheduleTabsPersist(activeWorkspacePath, nextTabs, kept.id);
+  },
+
+  closeAllTabs: () => {
+    const { activeWorkspacePath } = get();
+    const fresh = makeFreshTab(Boolean(activeWorkspacePath));
+    const freshTabs = [fresh];
+    set({
+      tabs: freshTabs,
+      activeTabId: fresh.id,
+      responseByTab: {},
+      errorByTab: {},
+    });
+    scheduleTabsPersist(activeWorkspacePath, freshTabs, fresh.id);
+  },
+
   selectTab: (tabId) => {
     const { tabs, activeWorkspacePath } = get();
     if (!tabs.some((t) => t.id === tabId)) {
@@ -591,7 +661,7 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   },
 
   openWorkspaceRequest: (relPath) => {
-    const { tabs, workspaceSnapshot, activeWorkspacePath } = get();
+    const { tabs, workspaceSnapshot, activeWorkspacePath, responseByTab } = get();
     const existing = tabs.find((t) => t.relPath === relPath);
     if (existing) {
       set({ activeTabId: existing.id });
@@ -610,7 +680,10 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       savedSpec: structuredClone(entry.spec),
       spec: structuredClone(entry.spec),
     };
-    const nextTabs = [...tabs, created];
+    const replaceSinglePlaceholder =
+      tabs.length === 1 &&
+      isUntouchedBlankTab(tabs[0], Boolean(responseByTab[tabs[0].id]));
+    const nextTabs = replaceSinglePlaceholder ? [created] : [...tabs, created];
     set({ tabs: nextTabs, activeTabId: created.id });
     scheduleTabsPersist(activeWorkspacePath, nextTabs, created.id);
   },
@@ -963,43 +1036,50 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       ),
     ),
 
-  importCollectionAction: async (bundle, targetSubfolder = "") => {
-    const { activeWorkspacePath, tabs } = get();
-    if (!activeWorkspacePath) {
-      // In Scratchpad, open imported endpoints directly as Scratchpad tabs.
-      if (bundle.requests.length === 0) {
-        return;
-      }
-      const createdTabs: OpenTab[] = bundle.requests.map((r) => ({
-        id: crypto.randomUUID(),
-        relPath: null,
-        savedSpec: null,
-        spec: structuredClone(r.spec),
-      }));
-      const nextTabs = [...tabs, ...createdTabs];
-      const firstId = createdTabs[0].id;
-      set({ tabs: nextTabs, activeTabId: firstId });
-      scheduleTabsPersist(null, nextTabs, firstId);
+  importCollectionAction: async (bundle, destination) => {
+    const { activeWorkspacePath, workspaceSnapshot } = get();
+    const effectiveDest: ImportDestinationOptions =
+      destination ??
+      (activeWorkspacePath && !workspaceSnapshot?.is_local_collection
+        ? { kind: "current" }
+        : { kind: "local" });
+
+    // Create an isolated local collection workspace in app data instead of opening endpoints as tabs.
+    if (
+      effectiveDest.kind === "local" ||
+      (effectiveDest.kind === "current" && !activeWorkspacePath)
+    ) {
+      const created = await createLocalCollectionWorkspace(bundle);
+      await get().switchWorkspace(created.root_path, { openFirstRequest: false });
+      set({ sidebarOpen: true, sidebarTab: "collection" });
       return;
     }
 
-    const [snapshot, appState, gitStatus] = await Promise.all([
-      importCollectionIntoWorkspace(activeWorkspacePath, targetSubfolder, bundle),
-      getAppState(),
-      getWorkspaceGitStatus(activeWorkspacePath),
-    ]);
+    const targetWorkspacePath =
+      effectiveDest.kind === "custom"
+        ? effectiveDest.folderPath.trim()
+        : activeWorkspacePath!;
+    const targetSubfolder = effectiveDest.targetSubfolder?.trim() ?? "";
 
-    set({
-      workspaceSnapshot: snapshot,
-      gitStatus,
-      recentWorkspaces: appState.recent_workspaces,
-      sidebarTab: "collection",
-    });
-
-    if (snapshot.requests.length > 0) {
-      const lastImported = snapshot.requests[snapshot.requests.length - 1];
-      get().openWorkspaceRequest(lastImported.rel_path);
+    if (targetWorkspacePath === activeWorkspacePath) {
+      const [snapshot, appState, gitStatus] = await Promise.all([
+        importCollectionIntoWorkspace(targetWorkspacePath, targetSubfolder, bundle),
+        getAppState(),
+        getWorkspaceGitStatus(targetWorkspacePath),
+      ]);
+      set({
+        workspaceSnapshot: snapshot,
+        gitStatus,
+        recentWorkspaces: appState.recent_workspaces,
+        sidebarOpen: true,
+        sidebarTab: "collection",
+      });
+      return;
     }
+
+    await importCollectionIntoWorkspace(targetWorkspacePath, targetSubfolder, bundle);
+    await get().switchWorkspace(targetWorkspacePath, { openFirstRequest: false });
+    set({ sidebarOpen: true, sidebarTab: "collection" });
   },
 
   saveLiveResponseAsExample: (exampleName) => {

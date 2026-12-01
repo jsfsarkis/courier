@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   FileJson,
+  FolderOpen,
   FolderOutput,
   Sparkles,
   Terminal,
@@ -35,7 +36,23 @@ import { useAppStore, type ImportExportMode } from "../store/useAppStore";
 import { createDefaultAuthConfig } from "../types";
 
 type ImportSourceKind = "hoppscotch" | "postman" | "curl";
+type ImportTargetChoice = "local" | "current" | "custom";
 type ExportTargetKind = "md-request" | "md-collection" | "curl" | "hoppscotch-json";
+
+function detectCollectionFormat(raw: string): "postman" | "hoppscotch" | null {
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (parsed && typeof parsed === "object" && "info" in parsed && "item" in parsed) {
+      return "postman";
+    }
+    if (parsed && typeof parsed === "object") {
+      return "hoppscotch";
+    }
+  } catch {
+    // Ignore incomplete or invalid JSON during typing.
+  }
+  return null;
+}
 
 export function ImportExportModal() {
   const importExportMode = useAppStore((s) => s.importExportMode);
@@ -48,8 +65,20 @@ export function ImportExportModal() {
   const applyImportedRequestToTab = useAppStore((s) => s.applyImportedRequestToTab);
   const importCollectionAction = useAppStore((s) => s.importCollectionAction);
 
+  const defaultTargetChoice: ImportTargetChoice =
+    activeWorkspacePath &&
+    !(
+      workspaceSnapshot?.is_local_collection &&
+      (workspaceSnapshot.requests.length > 0 || workspaceSnapshot.folders.length > 0)
+    )
+      ? "current"
+      : "local";
+
   const [mode, setMode] = useState<ImportExportMode>(importExportMode);
   const [importKind, setImportKind] = useState<ImportSourceKind>("hoppscotch");
+  const [targetChoice, setTargetChoice] =
+    useState<ImportTargetChoice>(defaultTargetChoice);
+  const [customFolderPath, setCustomFolderPath] = useState<string | null>(null);
   const [rawInput, setRawInput] = useState("");
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
   const [targetSubfolder, setTargetSubfolder] = useState("");
@@ -136,16 +165,18 @@ export function ImportExportModal() {
     setSelectedFilePath(picked.path);
     setRawInput(picked.contents);
 
-    // Auto-detect Postman vs Hoppscotch from JSON structure.
-    try {
-      const parsed = JSON.parse(picked.contents) as Record<string, unknown>;
-      if (parsed && typeof parsed === "object" && "info" in parsed && "item" in parsed) {
-        setImportKind("postman");
-      } else {
-        setImportKind("hoppscotch");
-      }
-    } catch {
-      // Let user click Import to inspect detailed parse errors.
+    const detected = detectCollectionFormat(picked.contents);
+    if (detected) {
+      setImportKind(detected);
+    }
+  };
+
+  const chooseCustomDestinationFolder = async () => {
+    setStatusMessage(null);
+    const dir = await pickWorkspaceDirectory();
+    if (dir) {
+      setCustomFolderPath(dir);
+      setTargetChoice("custom");
     }
   };
 
@@ -165,12 +196,37 @@ export function ImportExportModal() {
         return;
       }
 
+      let destFolder = customFolderPath;
+      if (targetChoice === "custom" && !destFolder) {
+        destFolder = await pickWorkspaceDirectory();
+        if (!destFolder) {
+          return;
+        }
+        setCustomFolderPath(destFolder);
+      }
+
+      const detected = detectCollectionFormat(rawInput);
+      const effectiveKind = detected ?? importKind;
       const bundle =
-        importKind === "hoppscotch"
+        effectiveKind === "hoppscotch"
           ? parseHoppscotchJson(rawInput)
           : parsePostmanJson(rawInput);
 
-      await importCollectionAction(bundle, targetSubfolder.trim());
+      const destination =
+        targetChoice === "local"
+          ? ({ kind: "local" } as const)
+          : targetChoice === "custom"
+            ? ({
+                kind: "custom",
+                folderPath: destFolder!,
+                targetSubfolder: targetSubfolder.trim(),
+              } as const)
+            : ({
+                kind: "current",
+                targetSubfolder: targetSubfolder.trim(),
+              } as const);
+
+      await importCollectionAction(bundle, destination);
       closeImportExportModal();
     } catch (err) {
       setStatusMessage({
@@ -323,25 +379,104 @@ export function ImportExportModal() {
               </div>
             )}
 
-            {activeWorkspacePath && importKind !== "curl" && (
-              <div className="flex items-center gap-2">
-                <label className="text-xs text-zinc-400 shrink-0">
-                  Target subfolder (optional):
-                </label>
-                <input
-                  type="text"
-                  placeholder="Leave blank for workspace root / auto-folder"
-                  value={targetSubfolder}
-                  onChange={(e) => setTargetSubfolder(e.target.value)}
-                  className="h-7 flex-1 rounded border border-zinc-800 bg-zinc-900/70 px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-indigo-500/70 focus:outline-none"
-                />
+            {importKind !== "curl" && (
+              <div className="space-y-2 rounded-md border border-zinc-800/80 bg-zinc-900/35 p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs text-zinc-400">Import destination:</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setTargetChoice("local")}
+                      className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                        targetChoice === "local"
+                          ? "bg-indigo-600/25 text-indigo-200 ring-1 ring-indigo-500/50"
+                          : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                      }`}
+                    >
+                      {activeWorkspacePath ? "New Local Collection" : "Local Collection"}
+                    </button>
+
+                    {activeWorkspacePath && (
+                      <button
+                        type="button"
+                        onClick={() => setTargetChoice("current")}
+                        className={`max-w-52 truncate rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                          targetChoice === "current"
+                            ? "bg-indigo-600/25 text-indigo-200 ring-1 ring-indigo-500/50"
+                            : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                        }`}
+                        title={workspaceSnapshot?.collection.name ?? activeWorkspacePath}
+                      >
+                        Current ({workspaceSnapshot?.collection.name ?? "Workspace"})
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (customFolderPath) {
+                          setTargetChoice("custom");
+                        } else {
+                          void chooseCustomDestinationFolder();
+                        }
+                      }}
+                      className={`flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+                        targetChoice === "custom"
+                          ? "bg-indigo-600/25 text-indigo-200 ring-1 ring-indigo-500/50"
+                          : "text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200"
+                      }`}
+                    >
+                      <FolderOpen className="h-3 w-3" />
+                      <span>Custom Folder...</span>
+                    </button>
+                  </div>
+                </div>
+
+                {targetChoice === "custom" && (
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="truncate font-mono text-[11px] text-zinc-300">
+                      {customFolderPath ?? "Folder will be prompted on import"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void chooseCustomDestinationFolder()}
+                      className="shrink-0 rounded border border-zinc-700/80 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-800"
+                    >
+                      Browse...
+                    </button>
+                  </div>
+                )}
+
+                {(targetChoice === "current" || targetChoice === "custom") && (
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <label className="text-xs text-zinc-400 shrink-0">
+                      Target subfolder (optional):
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Leave blank for workspace root / auto-folder"
+                      value={targetSubfolder}
+                      onChange={(e) => setTargetSubfolder(e.target.value)}
+                      className="h-7 flex-1 rounded border border-zinc-800 bg-zinc-900/70 px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-indigo-500/70 focus:outline-none"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
             <textarea
               spellCheck={false}
               value={rawInput}
-              onChange={(e) => setRawInput(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setRawInput(next);
+                if (importKind !== "curl") {
+                  const detected = detectCollectionFormat(next);
+                  if (detected) {
+                    setImportKind(detected);
+                  }
+                }
+              }}
               placeholder={
                 importKind === "curl"
                   ? "curl -X POST 'https://api.example.com/v1/items' -H 'Authorization: Bearer ...'"
@@ -364,9 +499,9 @@ export function ImportExportModal() {
               <span className="text-[11px] text-zinc-500">
                 {importKind === "curl"
                   ? "Tip: You can also paste cURL directly into the main URL bar."
-                  : activeWorkspacePath
-                    ? "Converts folders, requests, docs, <<var>> tokens, and saved examples into clean .yaml files."
-                    : "Opens imported endpoints directly as Scratchpad tabs."}
+                  : targetChoice === "local"
+                    ? "Creates a local collection in Courier and populates the sidebar tree without opening tabs."
+                    : "Saves clean .yaml folders and requests and populates the sidebar tree without opening tabs."}
               </span>
               <button
                 type="button"

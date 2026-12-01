@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ArrowDownUp,
   Columns2,
@@ -28,6 +28,8 @@ export function TabBar() {
   const selectTab = useAppStore((s) => s.selectTab);
   const newTab = useAppStore((s) => s.newTab);
   const closeTab = useAppStore((s) => s.closeTab);
+  const closeOtherTabs = useAppStore((s) => s.closeOtherTabs);
+  const closeAllTabs = useAppStore((s) => s.closeAllTabs);
   const renameTab = useAppStore((s) => s.renameTab);
   const selectEnvironmentAction = useAppStore((s) => s.selectEnvironmentAction);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
@@ -39,6 +41,18 @@ export function TabBar() {
 
   const [editingTabId, setEditingTabId] = useState<string | null>(null);
   const [draftName, setDraftName] = useState("");
+  const [contextMenu, setContextMenu] = useState<{
+    tabId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const dismiss = () => setContextMenu(null);
+    window.addEventListener("click", dismiss);
+    return () => window.removeEventListener("click", dismiss);
+  }, [contextMenu]);
 
   const isTeamWorkspace = Boolean(activeWorkspacePath);
   const resolvedVarCount = Object.keys(environmentBundle.resolved_variables).length;
@@ -86,6 +100,10 @@ export function TabBar() {
                   e.preventDefault();
                   closeTab(tab.id);
                 }
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setContextMenu({ tabId: tab.id, x: e.clientX, y: e.clientY });
               }}
               onDoubleClick={() => startRename(tab.id, tab.spec.name)}
               className={`group relative flex h-7 max-w-52 min-w-28 cursor-pointer items-center gap-1.5 rounded px-2.5 text-xs transition-colors ${
@@ -162,6 +180,18 @@ export function TabBar() {
           <Plus className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {tabs.length > 2 && (
+        <button
+          type="button"
+          onClick={closeAllTabs}
+          title={`Close all ${tabs.length} open tabs`}
+          className="flex h-7 shrink-0 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-[11px] text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
+        >
+          <X className="h-3 w-3" />
+          <span>Close All ({tabs.length})</span>
+        </button>
+      )}
 
       {/* Right-hand Toolbar: Command Palette, Git Sync, Environments, Import/Export, Theme, Layout */}
       <div className="flex shrink-0 items-center gap-1">
@@ -255,6 +285,47 @@ export function TabBar() {
           <Columns2 className="h-3.5 w-3.5" />
         )}
       </button>
+
+      {contextMenu && (
+        <div
+          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+          onClick={(e) => e.stopPropagation()}
+          className="fixed z-50 w-44 rounded-md border border-zinc-800 bg-zinc-900 p-1 shadow-xl text-xs"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              closeTab(contextMenu.tabId);
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-zinc-200 hover:bg-zinc-800"
+          >
+            <span>Close Tab</span>
+          </button>
+          {tabs.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                closeOtherTabs(contextMenu.tabId);
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-zinc-200 hover:bg-zinc-800"
+            >
+              <span>Close Other Tabs</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              closeAllTabs();
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-rose-300 hover:bg-zinc-800"
+          >
+            <span>Close All Tabs</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -329,6 +329,24 @@ export async function importCollectionIntoWorkspace(
   return normalizeWorkspaceSnapshot(raw);
 }
 
+export async function createLocalCollectionWorkspace(
+  bundle: ImportedCollectionBundle,
+): Promise<WorkspaceSnapshot> {
+  const raw = await invoke<WorkspaceSnapshot>("create_local_collection_workspace", {
+    bundle,
+  });
+  return normalizeWorkspaceSnapshot(raw);
+}
+
+export async function removeWorkspace(
+  workspacePath: string,
+): Promise<AppPersistentState> {
+  if (!isTauriRuntime()) {
+    return getAppState();
+  }
+  return invoke<AppPersistentState>("remove_workspace", { workspacePath });
+}
+
 export async function exportYamlBundleToFolder(
   destPath: string,
   bundle: ImportedCollectionBundle,

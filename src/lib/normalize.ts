@@ -169,6 +169,7 @@ export function normalizeWorkspaceSnapshot(
   return {
     root_path: raw.root_path,
     is_scratchpad: Boolean(raw.is_scratchpad),
+    is_local_collection: Boolean(raw.is_local_collection),
     collection: normalizeCollectionMeta(raw.collection, "none"),
     folders: Array.isArray(raw.folders)
       ? raw.folders.map((f) => ({

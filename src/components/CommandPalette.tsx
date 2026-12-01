@@ -24,6 +24,8 @@ export function CommandPalette() {
   const selectTab = useAppStore((s) => s.selectTab);
   const newTab = useAppStore((s) => s.newTab);
   const closeTab = useAppStore((s) => s.closeTab);
+  const closeOtherTabs = useAppStore((s) => s.closeOtherTabs);
+  const closeAllTabs = useAppStore((s) => s.closeAllTabs);
   const openWorkspaceRequest = useAppStore((s) => s.openWorkspaceRequest);
   const sendActiveRequest = useAppStore((s) => s.sendActiveRequest);
   const saveActiveTab = useAppStore((s) => s.saveActiveTab);
@@ -103,6 +105,25 @@ export function CommandPalette() {
       },
     );
 
+    if (tabs.length > 1) {
+      list.push(
+        {
+          id: "act:close-others",
+          category: "Request",
+          label: "Close Other Tabs",
+          keywords: "clear tabs",
+          run: () => closeOtherTabs(activeTabId),
+        },
+        {
+          id: "act:close-all",
+          category: "Request",
+          label: `Close All Tabs (${tabs.length})`,
+          keywords: "clear reset tabs",
+          run: () => closeAllTabs(),
+        },
+      );
+    }
+
     if (activeWorkspacePath) {
       list.push(
         {
@@ -179,7 +200,7 @@ export function CommandPalette() {
         id: `ws:recent:${ws.path}`,
         category: "Workspace",
         label: `Switch Workspace: ${ws.name}`,
-        subtitle: ws.path,
+        subtitle: ws.is_local_collection ? "Local Collection" : ws.path,
         run: () => switchWorkspace(ws.path),
       });
     }
@@ -292,6 +313,8 @@ export function CommandPalette() {
     sendActiveRequest,
     newTab,
     closeTab,
+    closeOtherTabs,
+    closeAllTabs,
     saveActiveTab,
     revertActiveTab,
     openEnvModal,

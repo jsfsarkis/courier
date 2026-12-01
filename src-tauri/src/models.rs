@@ -270,6 +270,9 @@ pub struct FolderEntry {
 pub struct WorkspaceSnapshot {
     pub root_path: String,
     pub is_scratchpad: bool,
+    /// True when `root_path` lives inside Courier's managed app-data `collections/` directory.
+    #[serde(default)]
+    pub is_local_collection: bool,
     pub collection: CollectionMeta,
     pub folders: Vec<FolderEntry>,
     pub requests: Vec<RequestEntry>,
@@ -289,6 +292,8 @@ pub struct ImportedCollectionPayload {
 pub struct RecentWorkspace {
     pub path: String,
     pub name: String,
+    #[serde(default)]
+    pub is_local_collection: bool,
 }
 
 fn default_dark_theme() -> String {
