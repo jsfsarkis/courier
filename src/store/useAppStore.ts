@@ -68,7 +68,7 @@ import {
 export type SplitDirection = "horizontal" | "vertical";
 export type SidebarTab = "collection" | "history";
 export type EnvModalTab = "environments" | "secrets" | "effective";
-export type ImportExportMode = "import" | "export";
+export type ExportTargetKind = "md-request" | "md-collection" | "curl" | "hoppscotch-json";
 export type ImportDestinationOptions =
   | { kind: "local" }
   | { kind: "current"; targetSubfolder?: string }
@@ -180,8 +180,9 @@ interface AppStoreState {
   envModalOpen: boolean;
   envModalTab: EnvModalTab;
 
-  importExportModalOpen: boolean;
-  importExportMode: ImportExportMode;
+  importModalOpen: boolean;
+  exportModalOpen: boolean;
+  exportInitialKind: ExportTargetKind;
   /** `"live"` or integer index into `activeTab.spec.examples` per tab. */
   selectedExampleByTab: Record<string, "live" | number>;
 
@@ -248,8 +249,10 @@ interface AppStoreState {
   setRequestSubTab: (tabId: string, subTab: RequestSubTab) => void;
   setResponseSubTab: (tabId: string, subTab: ResponseSubTab) => void;
   setSelectedExample: (tabId: string, selection: "live" | number) => void;
-  openImportExportModal: (mode?: ImportExportMode) => void;
-  closeImportExportModal: () => void;
+  openImportModal: () => void;
+  closeImportModal: () => void;
+  openExportModal: (initialKind?: ExportTargetKind) => void;
+  closeExportModal: () => void;
   toggleTheme: () => Promise<void>;
   setGitPopoverOpen: (open: boolean) => void;
   refreshGitStatus: () => Promise<void>;
@@ -320,8 +323,9 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
   envModalOpen: false,
   envModalTab: "environments",
 
-  importExportModalOpen: false,
-  importExportMode: "import",
+  importModalOpen: false,
+  exportModalOpen: false,
+  exportInitialKind: "md-request",
   selectedExampleByTab: {},
 
   tabs: [{ id: initialTabId, relPath: null, savedSpec: null, spec: createDefaultRequestSpec() }],
@@ -902,10 +906,12 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       selectedExampleByTab: { ...s.selectedExampleByTab, [tabId]: selection },
     })),
 
-  openImportExportModal: (mode = "import") =>
-    set({ importExportModalOpen: true, importExportMode: mode }),
+  openImportModal: () => set({ importModalOpen: true, exportModalOpen: false }),
+  closeImportModal: () => set({ importModalOpen: false }),
 
-  closeImportExportModal: () => set({ importExportModalOpen: false }),
+  openExportModal: (initialKind = "md-request") =>
+    set({ exportModalOpen: true, importModalOpen: false, exportInitialKind: initialKind }),
+  closeExportModal: () => set({ exportModalOpen: false }),
 
   toggleTheme: async () => {
     const next: AppTheme = get().theme === "dark" ? "light" : "dark";

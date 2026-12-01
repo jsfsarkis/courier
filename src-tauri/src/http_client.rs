@@ -518,7 +518,7 @@ mod tests {
     async fn rejects_unresolved_host_variable_cleanly() {
         let spec = RequestSpec {
             method: "GET".into(),
-            url: "<<url_listener>>/api/v6/discover".into(),
+            url: "<<base_url>>/api/v2/users".into(),
             ..Default::default()
         };
         let err = execute_request(&spec, &BTreeMap::new()).await.unwrap_err();

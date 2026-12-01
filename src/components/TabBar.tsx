@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  ArrowDownUp,
   Columns2,
   Globe,
   KeyRound,
@@ -34,7 +33,6 @@ export function TabBar() {
   const renameTab = useAppStore((s) => s.renameTab);
   const selectEnvironmentAction = useAppStore((s) => s.selectEnvironmentAction);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
-  const openImportExportModal = useAppStore((s) => s.openImportExportModal);
   const openCommandPalette = useAppStore((s) => s.openCommandPalette);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
   const toggleSidebar = useAppStore((s) => s.toggleSidebar);
@@ -202,7 +200,7 @@ export function TabBar() {
         </button>
       )}
 
-      {/* Right-hand Toolbar: Command Palette, Git Sync, Environments, Import/Export, Theme, Layout */}
+      {/* Right-hand Toolbar: Command Palette, Git Sync, Environments, Theme, Layout */}
       <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
@@ -251,15 +249,6 @@ export function TabBar() {
           {resolvedVarCount > 0 && (
             <span className="font-mono text-[10px] text-zinc-400">{resolvedVarCount}</span>
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => openImportExportModal("import")}
-          title="Import / Export (Hoppscotch, Postman, cURL, AI Markdown)"
-          className="flex h-7 w-7 items-center justify-center rounded border border-zinc-800 bg-zinc-900/80 text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-zinc-100"
-        >
-          <ArrowDownUp className="h-3.5 w-3.5 text-indigo-400" />
         </button>
       </div>
 

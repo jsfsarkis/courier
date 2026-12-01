@@ -1,5 +1,5 @@
 import { useMemo, useState, type RefObject } from "react";
-import { Check, FileText, Terminal } from "lucide-react";
+import { ArrowUpFromLine, Check, FileText, Terminal } from "lucide-react";
 import { toCurlCommand } from "../lib/converters/curl";
 import { requestToMarkdownSpec } from "../lib/converters/markdownSpec";
 import {
@@ -35,6 +35,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
   const setBody = useAppStore((s) => s.setBody);
   const setAuth = useAppStore((s) => s.setAuth);
   const setSettings = useAppStore((s) => s.setSettings);
+  const openExportModal = useAppStore((s) => s.openExportModal);
 
   const [copiedAction, setCopiedAction] = useState<"curl" | "md" | null>(null);
 
@@ -148,7 +149,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
             type="button"
             onClick={() => void handleQuickCopy("md")}
             title="Copy as AI Markdown Spec (for coding agents & PRs)"
-            className="flex h-6 items-center gap-1 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+            className="flex h-6 items-center gap-1 rounded border border-zinc-800 bg-surface-panel px-2 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
           >
             {copiedAction === "md" ? (
               <Check className="h-3 w-3 text-emerald-400" />
@@ -156,6 +157,16 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
               <FileText className="h-3 w-3" />
             )}
             <span>AI Spec</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openExportModal("md-request")}
+            title="Preview or Save Export (AI Spec, cURL, Hoppscotch JSON, YAML)"
+            className="flex h-6 items-center gap-1 rounded border border-zinc-800 bg-surface-panel px-2 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+          >
+            <ArrowUpFromLine className="h-3 w-3 text-emerald-400" />
+            <span>Export</span>
           </button>
         </div>
       </div>

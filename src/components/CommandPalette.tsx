@@ -34,7 +34,8 @@ export function CommandPalette() {
   const openTeamFolderDialog = useAppStore((s) => s.openTeamFolderDialog);
   const selectEnvironmentAction = useAppStore((s) => s.selectEnvironmentAction);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
-  const openImportExportModal = useAppStore((s) => s.openImportExportModal);
+  const openImportModal = useAppStore((s) => s.openImportModal);
+  const openExportModal = useAppStore((s) => s.openExportModal);
   const pullGitAction = useAppStore((s) => s.pullGitAction);
   const setGitPopoverOpen = useAppStore((s) => s.setGitPopoverOpen);
   const toggleTheme = useAppStore((s) => s.toggleTheme);
@@ -210,15 +211,21 @@ export function CommandPalette() {
       {
         id: "conv:import",
         category: "Converter",
-        label: "Import Hoppscotch / Postman / cURL...",
-        keywords: "json discover migrate",
-        run: () => openImportExportModal("import"),
+        label: "Import Hoppscotch / Postman / Environment / cURL...",
+        keywords: "json migrate",
+        run: () => openImportModal(),
+      },
+      {
+        id: "conv:export-req",
+        category: "Converter",
+        label: "Export Active Request (AI Markdown / cURL)...",
+        run: () => openExportModal("md-request"),
       },
       {
         id: "conv:export",
         category: "Converter",
         label: "Export Collection (AI Markdown / Hoppscotch / YAML)...",
-        run: () => openImportExportModal("export"),
+        run: () => openExportModal("md-collection"),
       },
       {
         id: "conv:copy-md",
@@ -321,7 +328,8 @@ export function CommandPalette() {
     selectEnvironmentAction,
     openTeamFolderDialog,
     switchWorkspace,
-    openImportExportModal,
+    openImportModal,
+    openExportModal,
     pullGitAction,
     setGitPopoverOpen,
     toggleTheme,

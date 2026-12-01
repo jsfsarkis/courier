@@ -100,9 +100,9 @@ mod tests {
 
     #[test]
     fn filters_workspace_watcher_paths_cleanly() {
-        assert!(is_relevant_workspace_path(Path::new("/repo/curations/discover.yaml")));
+        assert!(is_relevant_workspace_path(Path::new("/repo/users/list-users.yaml")));
         assert!(is_relevant_workspace_path(Path::new("/repo/.env.local")));
         assert!(!is_relevant_workspace_path(Path::new("/repo/.git/index.lock")));
-        assert!(!is_relevant_workspace_path(Path::new("/repo/curations/discover.yaml.tmp")));
+        assert!(!is_relevant_workspace_path(Path::new("/repo/users/list-users.yaml.tmp")));
     }
 }

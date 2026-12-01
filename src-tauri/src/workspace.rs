@@ -779,33 +779,33 @@ mod tests {
         assert!(initial.folders.is_empty());
         assert!(initial.requests.is_empty());
 
-        let folder = create_folder(&root, "", "Curations V6").unwrap();
-        assert_eq!(folder.rel_path, "curations-v6");
-        assert!(root.join("curations-v6/_folder.yaml").is_file());
+        let folder = create_folder(&root, "", "Users V2").unwrap();
+        assert_eq!(folder.rel_path, "users-v2");
+        assert!(root.join("users-v2/_folder.yaml").is_file());
 
-        let created_req = create_request(&root, "curations-v6", "Discover Spots", "GET").unwrap();
-        assert_eq!(created_req.rel_path, "curations-v6/discover-spots.yaml");
+        let created_req = create_request(&root, "users-v2", "List Users", "GET").unwrap();
+        assert_eq!(created_req.rel_path, "users-v2/list-users.yaml");
         assert_eq!(created_req.spec.auth.auth_type, "inherit");
 
         let mut edited = created_req.spec.clone();
-        edited.url = "<<url_listener>>/api/curations/v6/discover".into();
+        edited.url = "<<base_url>>/api/v2/users".into();
         save_request(&root, &created_req.rel_path, &edited).unwrap();
 
-        let renamed = rename_request(&root, &created_req.rel_path, "Discover Feed").unwrap();
-        assert_eq!(renamed.rel_path, "curations-v6/discover-feed.yaml");
-        assert!(!root.join("curations-v6/discover-spots.yaml").exists());
+        let renamed = rename_request(&root, &created_req.rel_path, "Search Users").unwrap();
+        assert_eq!(renamed.rel_path, "users-v2/search-users.yaml");
+        assert!(!root.join("users-v2/list-users.yaml").exists());
 
         let reloaded = load_workspace(&root).unwrap();
         assert_eq!(reloaded.folders.len(), 1);
         assert_eq!(reloaded.requests.len(), 1);
-        assert_eq!(reloaded.requests[0].spec.name, "Discover Feed");
+        assert_eq!(reloaded.requests[0].spec.name, "Search Users");
         assert_eq!(
             reloaded.requests[0].spec.url,
-            "<<url_listener>>/api/curations/v6/discover"
+            "<<base_url>>/api/v2/users"
         );
 
         delete_request(&root, &renamed.rel_path).unwrap();
-        delete_folder(&root, "curations-v6").unwrap();
+        delete_folder(&root, "users-v2").unwrap();
         let after_delete = load_workspace(&root).unwrap();
         assert!(after_delete.folders.is_empty());
         assert!(after_delete.requests.is_empty());
@@ -820,7 +820,7 @@ mod tests {
         save_collection_meta(
             &root,
             &CollectionMeta {
-                name: "Podeo API".into(),
+                name: "Acme API".into(),
                 auth: AuthConfig {
                     auth_type: "bearer".into(),
                     token: "collection-jwt".into(),
@@ -828,7 +828,7 @@ mod tests {
                 },
                 headers: vec![
                     KeyValueItem {
-                        key: "fa-lang".into(),
+                        key: "x-locale".into(),
                         value: "en".into(),
                         active: true,
                         description: String::new(),
@@ -845,26 +845,26 @@ mod tests {
         )
         .unwrap();
 
-        create_folder(&root, "", "curations").unwrap();
+        create_folder(&root, "", "users").unwrap();
         save_folder_meta(
             &root,
-            "curations",
+            "users",
             &CollectionMeta {
-                name: "Curations".into(),
+                name: "Users".into(),
                 auth: AuthConfig {
                     auth_type: "inherit".into(),
                     ..Default::default()
                 },
                 headers: vec![
                     KeyValueItem {
-                        key: "fa-lang".into(),
-                        value: "ar".into(),
+                        key: "x-locale".into(),
+                        value: "fr".into(),
                         active: true,
                         description: String::new(),
                     },
                     KeyValueItem {
                         key: "x-folder".into(),
-                        value: "v6".into(),
+                        value: "v2".into(),
                         active: true,
                         description: String::new(),
                     },
@@ -876,9 +876,9 @@ mod tests {
 
         let snapshot = load_workspace(&root).unwrap();
         let req = RequestSpec {
-            name: "Discover".into(),
+            name: "List Users".into(),
             method: "GET".into(),
-            url: "https://api.example.com/discover".into(),
+            url: "https://api.example.com/users".into(),
             auth: AuthConfig {
                 auth_type: "inherit".into(),
                 ..Default::default()
@@ -892,13 +892,13 @@ mod tests {
             ..Default::default()
         };
 
-        let resolved = resolve_effective_request(&snapshot, "curations", &req);
+        let resolved = resolve_effective_request(&snapshot, "users", &req);
         assert_eq!(resolved.auth.auth_type, "bearer");
         assert_eq!(resolved.auth.token, "collection-jwt");
         assert_eq!(resolved.headers.len(), 3);
         assert_eq!(
-            resolved.headers.iter().find(|h| h.key == "fa-lang").unwrap().value,
-            "ar"
+            resolved.headers.iter().find(|h| h.key == "x-locale").unwrap().value,
+            "fr"
         );
         assert_eq!(
             resolved
@@ -911,7 +911,7 @@ mod tests {
         );
         assert_eq!(
             resolved.headers.iter().find(|h| h.key == "x-folder").unwrap().value,
-            "v6"
+            "v2"
         );
 
         let _ = fs::remove_dir_all(&root);
@@ -921,7 +921,7 @@ mod tests {
     fn rejects_path_traversal_outside_workspace() {
         let root = make_temp_workspace("security");
         assert!(resolve_safe_rel_path(&root, "../etc/passwd").is_err());
-        assert!(resolve_safe_rel_path(&root, "curations/../../secret.yaml").is_err());
+        assert!(resolve_safe_rel_path(&root, "users/../../secret.yaml").is_err());
         assert!(resolve_safe_rel_path(&root, ".git/config").is_err());
         let _ = fs::remove_dir_all(&root);
     }
@@ -931,33 +931,33 @@ mod tests {
         let root = make_temp_workspace("import");
         let bundle = ImportedCollectionPayload {
             collection: CollectionMeta {
-                name: "Discover - V6".into(),
+                name: "Users - V2".into(),
                 description: "Imported docs".into(),
                 ..Default::default()
             },
             folders: Vec::new(),
             requests: vec![RequestEntry {
-                rel_path: "discover.yaml".into(),
+                rel_path: "list-users.yaml".into(),
                 spec: RequestSpec {
-                    name: "Discover".into(),
+                    name: "List Users".into(),
                     method: "GET".into(),
-                    url: "<<url_listener>>/api/curations/v6/discover".into(),
+                    url: "<<base_url>>/api/v2/users".into(),
                     ..Default::default()
                 },
             }],
             environments: Vec::new(),
         };
 
-        // First import into empty workspace populates root `collection.yaml` + `discover.yaml`.
+        // First import into empty workspace populates root `collection.yaml` + `list-users.yaml`.
         let first = import_collection_bundle(&root, "", &bundle).unwrap();
-        assert_eq!(first.collection.name, "Discover - V6");
+        assert_eq!(first.collection.name, "Users - V2");
         assert_eq!(first.requests.len(), 1);
-        assert_eq!(first.requests[0].rel_path, "discover.yaml");
+        assert_eq!(first.requests[0].rel_path, "list-users.yaml");
 
-        // Second import into non-empty workspace nests inside `discover-v6/` without clobbering root.
+        // Second import into non-empty workspace nests inside `users-v2/` without clobbering root.
         let second = import_collection_bundle(&root, "", &bundle).unwrap();
         assert_eq!(second.folders.len(), 1);
-        assert_eq!(second.folders[0].rel_path, "discover-v6");
+        assert_eq!(second.folders[0].rel_path, "users-v2");
         assert_eq!(second.requests.len(), 2);
 
         let _ = fs::remove_dir_all(&root);

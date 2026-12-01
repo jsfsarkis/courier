@@ -349,7 +349,7 @@ export function EnvironmentModal() {
                 <KeyValueTable
                   items={envDraftRows}
                   onChange={setEnvDraftRows}
-                  keyPlaceholder="Variable name (e.g. url_listener)"
+                  keyPlaceholder="Variable name (e.g. base_url)"
                   valuePlaceholder="Value"
                   showDescriptions={false}
                 />
@@ -452,10 +452,10 @@ export function EnvironmentModal() {
                         <input
                           type="text"
                           spellCheck={false}
-                          placeholder={isGhost ? "fa_token..." : "Secret key"}
+                          placeholder={isGhost ? "api_key..." : "Secret key"}
                           value={row.key}
                           onChange={(e) => updateSecretRow(idx, { key: e.target.value })}
-                          className="h-7 bg-transparent px-1 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+                          className="h-7 bg-transparent px-1 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
                         />
                         <input
                           type={revealSecrets ? "text" : "password"}
@@ -463,7 +463,7 @@ export function EnvironmentModal() {
                           placeholder={isGhost ? "Secret value..." : "Secret value"}
                           value={row.value}
                           onChange={(e) => updateSecretRow(idx, { value: e.target.value })}
-                          className="h-7 border-l border-zinc-800/60 bg-transparent px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+                          className="h-7 border-l border-zinc-800/60 bg-transparent px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
                         />
                         <div className="flex items-center justify-center">
                           {!isGhost && (

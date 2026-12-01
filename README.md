@@ -28,9 +28,9 @@ my-team-api/
 ├── environments/
 │   ├── staging.yaml           # Committed non-secret environment variables
 │   └── production.yaml
-└── curations/
+└── users/
     ├── _folder.yaml           # Folder metadata & inherited auth/headers
-    └── discover.yaml          # Endpoint spec, param descriptions & saved response examples
+    └── list-users.yaml        # Endpoint spec, param descriptions & saved response examples
 ```
 
 ---

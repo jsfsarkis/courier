@@ -254,14 +254,14 @@ pub struct EnvironmentBundle {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RequestEntry {
-    /// Relative POSIX path from workspace root (e.g. `curations/discover.yaml`).
+    /// Relative POSIX path from workspace root (e.g. `users/list-users.yaml`).
     pub rel_path: String,
     pub spec: RequestSpec,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FolderEntry {
-    /// Relative POSIX path from workspace root (e.g. `curations`).
+    /// Relative POSIX path from workspace root (e.g. `users`).
     pub rel_path: String,
     pub meta: CollectionMeta,
 }

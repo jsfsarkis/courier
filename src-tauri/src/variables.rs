@@ -564,15 +564,15 @@ mod tests {
     #[test]
     fn interpolates_both_hoppscotch_and_mustache_syntax() {
         let mut vars = BTreeMap::new();
-        vars.insert("url_listener".into(), "https://api.podeo.co".into());
-        vars.insert("fa_token".into(), "jwt-123".into());
+        vars.insert("base_url".into(), "https://api.example.com".into());
+        vars.insert("api_key".into(), "jwt-123".into());
 
         assert_eq!(
-            interpolate("<<url_listener>>/v6/discover", &vars),
-            "https://api.podeo.co/v6/discover"
+            interpolate("<<base_url>>/v2/users", &vars),
+            "https://api.example.com/v2/users"
         );
         assert_eq!(
-            interpolate("Bearer {{ fa_token }}", &vars),
+            interpolate("Bearer {{ api_key }}", &vars),
             "Bearer jwt-123"
         );
         assert_eq!(
@@ -608,8 +608,8 @@ mod tests {
         let staging = EnvironmentFile {
             name: "Staging".into(),
             variables: BTreeMap::from([
-                ("url_listener".into(), "https://staging.api.example.com".into()),
-                ("fa_token".into(), "committed-placeholder".into()),
+                ("base_url".into(), "https://staging.api.example.com".into()),
+                ("api_key".into(), "committed-placeholder".into()),
                 ("shared_key".into(), "from-yaml".into()),
             ]),
         };
@@ -622,7 +622,7 @@ mod tests {
             None,
             &BTreeMap::from([
                 ("shared_key".into(), "from-dotenv-local".into()),
-                ("fa_token".into(), "global-secret".into()),
+                ("api_key".into(), "global-secret".into()),
             ]),
             true,
         )
@@ -631,7 +631,7 @@ mod tests {
         save_dotenv_secret_file(
             &root,
             Some("Staging"),
-            &BTreeMap::from([("fa_token".into(), "staging-secret-override".into())]),
+            &BTreeMap::from([("api_key".into(), "staging-secret-override".into())]),
             true,
         )
         .unwrap();
@@ -645,7 +645,7 @@ mod tests {
         let bundle = build_environment_bundle(&root, Some("Staging")).unwrap();
         assert_eq!(bundle.active_environment.as_deref(), Some("Staging"));
         assert_eq!(
-            bundle.resolved_variables.get("url_listener").unwrap(),
+            bundle.resolved_variables.get("base_url").unwrap(),
             &ResolvedVariable {
                 value: "https://staging.api.example.com".into(),
                 source: "environments/staging.yaml".into(),
@@ -661,7 +661,7 @@ mod tests {
             }
         );
         assert_eq!(
-            bundle.resolved_variables.get("fa_token").unwrap(),
+            bundle.resolved_variables.get("api_key").unwrap(),
             &ResolvedVariable {
                 value: "staging-secret-override".into(),
                 source: ".env.staging.local".into(),

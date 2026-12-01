@@ -371,9 +371,9 @@ mod tests {
         let drafts_a = WorkspaceDraftState {
             tabs: vec![WorkspaceTabDraft {
                 id: "t1".into(),
-                rel_path: Some("curations/discover.yaml".into()),
+                rel_path: Some("users/list-users.yaml".into()),
                 draft_spec: RequestSpec {
-                    name: "Discover".into(),
+                    name: "List Users".into(),
                     method: "GET".into(),
                     url: "https://example.com/dirty".into(),
                     ..Default::default()

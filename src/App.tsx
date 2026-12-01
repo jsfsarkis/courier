@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { CommandPalette } from "./components/CommandPalette";
 import { EnvironmentModal } from "./components/EnvironmentModal";
+import { ExportModal } from "./components/ExportModal";
 import { HistorySidebar } from "./components/HistorySidebar";
-import { ImportExportModal } from "./components/ImportExportModal";
+import { ImportModal } from "./components/ImportModal";
 import { RequestPane } from "./components/RequestPane";
 import { ResponsePane } from "./components/ResponsePane";
 import { TabBar } from "./components/TabBar";
@@ -16,7 +17,8 @@ export function App() {
   const activeTabId = useAppStore((s) => s.activeTabId);
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const envModalOpen = useAppStore((s) => s.envModalOpen);
-  const importExportModalOpen = useAppStore((s) => s.importExportModalOpen);
+  const importModalOpen = useAppStore((s) => s.importModalOpen);
+  const exportModalOpen = useAppStore((s) => s.exportModalOpen);
   const commandPaletteOpen = useAppStore((s) => s.commandPaletteOpen);
   const toggleCommandPalette = useAppStore((s) => s.toggleCommandPalette);
   const openEnvModal = useAppStore((s) => s.openEnvModal);
@@ -190,7 +192,8 @@ export function App() {
       </div>
 
       {envModalOpen && <EnvironmentModal />}
-      {importExportModalOpen && <ImportExportModal />}
+      {importModalOpen && <ImportModal />}
+      {exportModalOpen && <ExportModal />}
       {commandPaletteOpen && <CommandPalette />}
     </div>
   );

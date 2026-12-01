@@ -6,13 +6,13 @@ describe("urlSync", () => {
   it("builds display URL with active params while preserving {{var}} and <<var>> syntax", () => {
     const params: KeyValueItem[] = [
       { key: "page", value: "1", active: true, description: "Page number" },
-      { key: "token", value: "<<fa_token>>", active: true, description: "" },
+      { key: "token", value: "<<api_key>>", active: true, description: "" },
       { key: "filter", value: "{{kind}}", active: true, description: "" },
       { key: "debug", value: "true", active: false, description: "Disabled" },
     ];
 
-    const display = buildDisplayUrl("<<url_listener>>/api/v6/discover", params);
-    expect(display).toBe("<<url_listener>>/api/v6/discover?page=1&token=<<fa_token>>&filter={{kind}}");
+    const display = buildDisplayUrl("<<base_url>>/api/v2/users", params);
+    expect(display).toBe("<<base_url>>/api/v2/users?page=1&token=<<api_key>>&filter={{kind}}");
   });
 
   it("parses display URL while keeping inactive rows and existing descriptions", () => {

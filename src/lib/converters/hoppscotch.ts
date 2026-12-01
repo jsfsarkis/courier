@@ -206,8 +206,8 @@ function convertHoppBody(rawBody: unknown): RequestBody {
 
 /**
  * Computes minimal `ExampleRequestOverrides` by diffing a Hoppscotch saved response's
- * `originalRequest` against the parent `RequestSpec` so overrides like guest vs listener
- * `fa-token` headers or `page: 999` query params are preserved cleanly.
+ * `originalRequest` against the parent `RequestSpec` so overrides like guest vs member
+ * `x-api-key` headers or `page: 999` query params are preserved cleanly.
  */
 function extractExampleOverrides(
   parentSpec: RequestSpec,

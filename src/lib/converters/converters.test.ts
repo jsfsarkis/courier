@@ -6,42 +6,42 @@ import { requestToMarkdownSpec } from "./markdownSpec";
 import { parsePostmanJson } from "./postman";
 
 describe("Phase 4 spec converters", () => {
-  it("imports Hoppscotch Discover - V6.json with headers, <<var>> syntax, docs, and all 5 saved examples", () => {
-    const discoverV6Fixture = `{
+  it("imports Hoppscotch Users - V2.json with headers, <<var>> syntax, docs, and all 5 saved examples", () => {
+    const usersV2Fixture = `{
       "v": 11,
-      "name": "Discover - V6",
-      "description": "Curated v6 home discovery feed endpoints.",
+      "name": "Users - V2",
+      "description": "User directory v2 endpoints.",
       "auth": { "authType": "none", "authActive": true },
       "headers": [],
       "folders": [],
       "requests": [
         {
           "v": "17",
-          "name": "Discover",
+          "name": "List Users",
           "method": "GET",
-          "endpoint": "<<url_listener>>/api/curations/v6/discover",
-          "description": "Paginated list of CMS spots (\`v5_spots\`), each filled with v6 objects.",
+          "endpoint": "<<base_url>>/api/v2/users",
+          "description": "Paginated list of user records (\`v2_users\`).",
           "auth": { "authType": "inherit", "authActive": true },
           "params": [
             {
               "key": "page",
               "value": "1",
               "active": true,
-              "description": "Optional. 1-based page of spots."
+              "description": "Optional. 1-based page of users."
             }
           ],
           "headers": [
             {
-              "key": "fa-token",
-              "value": "<<fa_token>>",
+              "key": "x-api-key",
+              "value": "<<api_key>>",
               "active": true,
-              "description": "Listener or guest JWT token"
+              "description": "Member or guest API key"
             },
             {
-              "key": "fa-lang",
-              "value": "ar",
+              "key": "x-locale",
+              "value": "en",
               "active": true,
-              "description": "Preferred content language"
+              "description": "Preferred response locale"
             }
           ],
           "body": { "contentType": null, "body": null },
@@ -54,26 +54,26 @@ describe("Phase 4 spec converters", () => {
               "headers": [{ "key": "content-type", "value": "application/json; charset=utf-8" }],
               "body": "{\\"status\\":1,\\"role\\":\\"guest\\"}",
               "originalRequest": {
-                "endpoint": "<<url_listener>>/api/curations/v6/discover",
+                "endpoint": "<<base_url>>/api/v2/users",
                 "params": [{ "key": "page", "value": "1", "active": true }],
                 "headers": [
-                  { "key": "fa-token", "value": "<<fa_guest_token>>", "active": true },
-                  { "key": "fa-lang", "value": "ar", "active": true }
+                  { "key": "x-api-key", "value": "<<guest_api_key>>", "active": true },
+                  { "key": "x-locale", "value": "en", "active": true }
                 ],
                 "body": { "contentType": null, "body": null }
               }
             },
-            "200 Listener": {
-              "name": "200 Listener",
+            "200 Member": {
+              "name": "200 Member",
               "status": "OK",
               "code": 200,
               "headers": [{ "key": "content-type", "value": "application/json" }],
-              "body": "{\\"status\\":1,\\"role\\":\\"listener\\"}",
+              "body": "{\\"status\\":1,\\"role\\":\\"member\\"}",
               "originalRequest": {
                 "params": [{ "key": "page", "value": "1", "active": true }],
                 "headers": [
-                  { "key": "fa-token", "value": "<<fa_token>>", "active": true },
-                  { "key": "fa-lang", "value": "ar", "active": true }
+                  { "key": "x-api-key", "value": "<<api_key>>", "active": true },
+                  { "key": "x-locale", "value": "en", "active": true }
                 ]
               }
             },
@@ -89,12 +89,12 @@ describe("Phase 4 spec converters", () => {
               "status": "OK",
               "code": 200,
               "headers": [],
-              "body": "{\\"status\\":1,\\"data\\":{\\"spots\\":[]}}",
+              "body": "{\\"status\\":1,\\"data\\":{\\"users\\":[]}}",
               "originalRequest": {
                 "params": [{ "key": "page", "value": "999", "active": true }],
                 "headers": [
-                  { "key": "fa-token", "value": "<<fa_token>>", "active": true },
-                  { "key": "fa-lang", "value": "ar", "active": true }
+                  { "key": "x-api-key", "value": "<<api_key>>", "active": true },
+                  { "key": "x-locale", "value": "en", "active": true }
                 ]
               }
             },
@@ -110,28 +110,28 @@ describe("Phase 4 spec converters", () => {
       ]
     }`;
 
-    const bundle = parseHoppscotchJson(discoverV6Fixture);
-    expect(bundle.collection.name).toBe("Discover - V6");
+    const bundle = parseHoppscotchJson(usersV2Fixture);
+    expect(bundle.collection.name).toBe("Users - V2");
     expect(bundle.requests).toHaveLength(1);
 
-    const discover = bundle.requests[0].spec;
-    expect(discover.url).toBe("<<url_listener>>/api/curations/v6/discover");
-    expect(discover.description).toContain("v5_spots");
-    expect(discover.headers.map((h) => h.key)).toEqual(["fa-token", "fa-lang"]);
-    expect(discover.headers[0].description).toBe("Listener or guest JWT token");
-    expect(discover.query_params[0].description).toBe("Optional. 1-based page of spots.");
+    const listUsers = bundle.requests[0].spec;
+    expect(listUsers.url).toBe("<<base_url>>/api/v2/users");
+    expect(listUsers.description).toContain("v2_users");
+    expect(listUsers.headers.map((h) => h.key)).toEqual(["x-api-key", "x-locale"]);
+    expect(listUsers.headers[0].description).toBe("Member or guest API key");
+    expect(listUsers.query_params[0].description).toBe("Optional. 1-based page of users.");
 
-    expect(discover.examples.map((e) => e.name)).toEqual([
+    expect(listUsers.examples.map((e) => e.name)).toEqual([
       "200 Guest",
-      "200 Listener",
+      "200 Member",
       "401",
       "200 Past Last Page",
       "500",
     ]);
-    expect(discover.examples[0].request_overrides.headers).toEqual([
-      { key: "fa-token", value: "<<fa_guest_token>>", active: true, description: "" },
+    expect(listUsers.examples[0].request_overrides.headers).toEqual([
+      { key: "x-api-key", value: "<<guest_api_key>>", active: true, description: "" },
     ]);
-    expect(discover.examples[3].request_overrides.query_params).toEqual([
+    expect(listUsers.examples[3].request_overrides.query_params).toEqual([
       { key: "page", value: "999", active: true, description: "" },
     ]);
 
@@ -140,11 +140,11 @@ describe("Phase 4 spec converters", () => {
     const reParsed = parseHoppscotchJson(reExported);
     expect(reParsed.requests[0].spec.examples).toHaveLength(5);
 
-    const md = requestToMarkdownSpec(discover);
-    expect(md).toContain("GET <<url_listener>>/api/curations/v6/discover?page=1");
-    expect(md).toContain("`fa-token`");
+    const md = requestToMarkdownSpec(listUsers);
+    expect(md).toContain("GET <<base_url>>/api/v2/users?page=1");
+    expect(md).toContain("`x-api-key`");
     expect(md).toContain("#### 200 Guest (`200 OK`)");
-    expect(md).toContain("<<fa_guest_token>>");
+    expect(md).toContain("<<guest_api_key>>");
   });
 
   it("parses and generates multiline cURL commands with auth, headers, JSON, and insecure flags", () => {
@@ -261,8 +261,8 @@ describe("Phase 4 spec converters", () => {
         v: 2,
         name: "Production",
         variables: [
-          { key: "url_listener", initialValue: "", currentValue: "https://api.example.com", secret: false },
-          { key: "fa_token", initialValue: "", currentValue: "prod_tok", secret: true },
+          { key: "base_url", initialValue: "", currentValue: "https://api.example.com", secret: false },
+          { key: "api_key", initialValue: "", currentValue: "prod_tok", secret: true },
         ],
       },
     ]);
@@ -270,8 +270,8 @@ describe("Phase 4 spec converters", () => {
     expect(parseEnvironmentJson(hoppEnvs)).toEqual([
       {
         name: "Production",
-        variables: { url_listener: "https://api.example.com" },
-        secrets: { fa_token: "prod_tok" },
+        variables: { base_url: "https://api.example.com" },
+        secrets: { api_key: "prod_tok" },
       },
     ]);
   });

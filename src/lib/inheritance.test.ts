@@ -13,29 +13,29 @@ import {
 
 describe("inheritance helpers", () => {
   const snapshot: WorkspaceSnapshot = {
-    root_path: "/tmp/podeo-api",
+    root_path: "/tmp/acme-api",
     is_scratchpad: false,
     collection: {
-      name: "Podeo API",
+      name: "Acme API",
       description: "",
       auth: {
         ...createDefaultAuthConfig("bearer"),
         token: "root-jwt",
       },
       headers: [
-        { key: "fa-lang", value: "en", active: true, description: "" },
+        { key: "x-locale", value: "en", active: true, description: "" },
         { key: "x-client", value: "ios", active: true, description: "" },
       ],
       order: [],
     },
     folders: [
       {
-        rel_path: "curations",
+        rel_path: "users",
         meta: {
-          name: "Curations",
+          name: "Users",
           description: "",
           auth: createDefaultAuthConfig("inherit"),
-          headers: [{ key: "fa-lang", value: "ar", active: true, description: "" }],
+          headers: [{ key: "x-locale", value: "fr", active: true, description: "" }],
           order: [],
         },
       },
@@ -46,32 +46,32 @@ describe("inheritance helpers", () => {
   };
 
   it("resolves inherited auth from closest non-inherit parent and flags overridden headers", () => {
-    const preview = resolveInheritedContext(snapshot, "curations", [
+    const preview = resolveInheritedContext(snapshot, "users", [
       { key: "X-Client", value: "web", active: true, description: "" },
     ]);
 
     expect(preview).not.toBeNull();
-    expect(preview?.inheritedAuth.sourceName).toBe("Collection (Podeo API)");
+    expect(preview?.inheritedAuth.sourceName).toBe("Collection (Acme API)");
     expect(preview?.inheritedAuth.auth.type).toBe("bearer");
     expect(preview?.inheritedHeaders).toEqual([
       {
-        key: "fa-lang",
-        value: "ar",
-        sourceName: "Folder (Curations)",
+        key: "x-locale",
+        value: "fr",
+        sourceName: "Folder (Users)",
         overriddenByRequest: false,
       },
       {
         key: "x-client",
         value: "ios",
-        sourceName: "Collection (Podeo API)",
+        sourceName: "Collection (Acme API)",
         overriddenByRequest: true,
       },
     ]);
   });
 
   it("extracts parent folder path and computes Clean-Git dirty tab status", () => {
-    expect(parentFolderFromRelPath("curations/v6/discover.yaml")).toBe("curations/v6");
-    expect(parentFolderFromRelPath("discover.yaml")).toBe("");
+    expect(parentFolderFromRelPath("users/v2/list-users.yaml")).toBe("users/v2");
+    expect(parentFolderFromRelPath("list-users.yaml")).toBe("");
     expect(parentFolderFromRelPath(null)).toBe("");
 
     const saved = createDefaultRequestSpec({ url: "https://example.com" });
@@ -81,13 +81,13 @@ describe("inheritance helpers", () => {
     expect(areRequestSpecsEqual(saved, cleanClone)).toBe(true);
     expect(
       isTabDirty(
-        { id: "1", relPath: "discover.yaml", savedSpec: saved, spec: cleanClone },
+        { id: "1", relPath: "list-users.yaml", savedSpec: saved, spec: cleanClone },
         true,
       ),
     ).toBe(false);
     expect(
       isTabDirty(
-        { id: "1", relPath: "discover.yaml", savedSpec: saved, spec: modified },
+        { id: "1", relPath: "list-users.yaml", savedSpec: saved, spec: modified },
         true,
       ),
     ).toBe(true);

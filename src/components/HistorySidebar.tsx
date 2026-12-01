@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   ArrowDownToLine,
+  ArrowUpFromLine,
   Check,
   ChevronDown,
   ChevronRight,
@@ -107,7 +108,8 @@ export function HistorySidebar() {
   const switchWorkspace = useAppStore((s) => s.switchWorkspace);
   const removeWorkspaceAction = useAppStore((s) => s.removeWorkspaceAction);
   const openTeamFolderDialog = useAppStore((s) => s.openTeamFolderDialog);
-  const openImportExportModal = useAppStore((s) => s.openImportExportModal);
+  const openImportModal = useAppStore((s) => s.openImportModal);
+  const openExportModal = useAppStore((s) => s.openExportModal);
   const setSidebarTab = useAppStore((s) => s.setSidebarTab);
   const openWorkspaceRequest = useAppStore((s) => s.openWorkspaceRequest);
   const createFolderAction = useAppStore((s) => s.createFolderAction);
@@ -475,19 +477,29 @@ export function HistorySidebar() {
         </button>
 
         {isTeamWorkspace && workspaceSnapshot && (
-          <button
-            type="button"
-            title="Collection Auth & Headers (collection.yaml)"
-            onClick={() =>
-              setModalTarget({
-                kind: "collection",
-                meta: workspaceSnapshot.collection,
-              })
-            }
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              title="Export Collection (AI Spec, Hoppscotch JSON, YAML)"
+              onClick={() => openExportModal("md-collection")}
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            >
+              <ArrowUpFromLine className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Collection Auth & Headers (collection.yaml)"
+              onClick={() =>
+                setModalTarget({
+                  kind: "collection",
+                  meta: workspaceSnapshot.collection,
+                })
+              }
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-zinc-400 hover:bg-zinc-900 hover:text-zinc-100"
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         )}
 
         {switcherOpen && (
@@ -595,12 +607,23 @@ export function HistorySidebar() {
               type="button"
               onClick={() => {
                 setSwitcherOpen(false);
-                openImportExportModal("import");
+                openImportModal();
               }}
               className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
             >
               <ArrowDownToLine className="h-3.5 w-3.5 text-indigo-400" />
               <span>Import Collection...</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSwitcherOpen(false);
+                openExportModal("md-collection");
+              }}
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              <ArrowUpFromLine className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Export Collection...</span>
             </button>
             <button
               type="button"
@@ -655,7 +678,7 @@ export function HistorySidebar() {
           </button>
           <button
             type="button"
-            onClick={() => openImportExportModal("import")}
+            onClick={() => openImportModal()}
             className="flex h-7 items-center justify-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-500/50 hover:bg-zinc-900 hover:text-zinc-100"
           >
             <ArrowDownToLine className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
