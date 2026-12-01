@@ -76,6 +76,9 @@ export function ResponsePane() {
   const renameSavedExample = useAppStore((s) => s.renameSavedExample);
   const deleteSavedExample = useAppStore((s) => s.deleteSavedExample);
   const applyExampleOverrides = useAppStore((s) => s.applyExampleOverrides);
+  const setUrlFromBar = useAppStore((s) => s.setUrlFromBar);
+  const renameTab = useAppStore((s) => s.renameTab);
+  const sendActiveRequest = useAppStore((s) => s.sendActiveRequest);
 
   const [copied, setCopied] = useState(false);
   const [savingPromptOpen, setSavingPromptOpen] = useState(false);
@@ -223,23 +226,56 @@ export function ResponsePane() {
   if (!displayedPayload) {
     const isMac =
       typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+    const modKey = isMac ? "⌘" : "Ctrl";
+    const isBlankUrl = activeTab.spec.url.trim().length === 0;
+
     return (
       <div className="flex h-full flex-col bg-surface-canvas">
         {renderSourceSelector()}
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-500">
-            <Zap className="h-4 w-4" />
-          </div>
-          <div className="space-y-1">
-            <p className="text-xs font-medium text-zinc-300">Ready to send</p>
-            <p className="text-[11px] text-zinc-500">
-              Press{" "}
-              <kbd className="rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
-                {isMac ? "⌘" : "Ctrl"} + Enter
-              </kbd>{" "}
-              to execute this request
+        <div className="flex flex-1 flex-col items-center justify-center gap-5 px-6 text-center">
+          <div className="space-y-2">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-surface-panel text-indigo-400 shadow-xs">
+              <Zap className="h-4 w-4" />
+            </div>
+            <p className="text-sm font-medium text-zinc-200">Ready to send</p>
+            <p className="text-xs text-zinc-500">
+              Enter an endpoint URL or paste any <code className="text-zinc-400">cURL</code> command into the URL bar.
             </p>
           </div>
+
+          <div className="grid w-full max-w-xs grid-cols-1 gap-1.5 rounded-lg border border-zinc-800/80 bg-surface-panel/50 p-3 text-left text-xs">
+            {[
+              { label: "Send request", keys: `${modKey} + Enter` },
+              { label: "Focus URL / paste cURL", keys: `${modKey} + L` },
+              { label: "Command palette", keys: `${modKey} + K` },
+              { label: "Environments & .env", keys: `${modKey} + ⇧ + E` },
+            ].map((row) => (
+              <div
+                key={row.label}
+                className="flex items-center justify-between gap-3 py-0.5 text-zinc-400"
+              >
+                <span>{row.label}</span>
+                <kbd className="rounded border border-zinc-800 bg-surface-canvas px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                  {row.keys}
+                </kbd>
+              </div>
+            ))}
+          </div>
+
+          {isBlankUrl && (
+            <button
+              type="button"
+              onClick={() => {
+                setUrlFromBar("https://jsonplaceholder.typicode.com/todos/1");
+                void renameTab(activeTab.id, "Get Sample Todo");
+                void sendActiveRequest();
+              }}
+              className="flex items-center gap-1.5 rounded-md border border-zinc-700/80 bg-surface-panel px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-indigo-500/50 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <Play className="h-3 w-3 text-indigo-400" />
+              <span>Try Sample GET Request</span>
+            </button>
+          )}
         </div>
       </div>
     );

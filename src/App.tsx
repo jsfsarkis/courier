@@ -33,7 +33,8 @@ export function App() {
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
 
   const [splitPercent, setSplitPercent] = useState(52);
-  const [dragging, setDragging] = useState(false);
+  const [sidebarWidth, setSidebarWidth] = useState(256);
+  const [dragging, setDragging] = useState<"split" | "sidebar" | null>(null);
 
   useEffect(() => {
     void hydrate();
@@ -121,6 +122,11 @@ export function App() {
     }
 
     const onPointerMove = (e: PointerEvent) => {
+      if (dragging === "sidebar") {
+        setSidebarWidth(Math.min(420, Math.max(208, e.clientX)));
+        return;
+      }
+
       const el = splitContainerRef.current;
       if (!el) {
         return;
@@ -133,7 +139,7 @@ export function App() {
       setSplitPercent(Math.min(78, Math.max(22, raw)));
     };
 
-    const onPointerUp = () => setDragging(false);
+    const onPointerUp = () => setDragging(null);
 
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -147,7 +153,24 @@ export function App() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-surface-chrome text-zinc-100">
-      {sidebarOpen && <HistorySidebar />}
+      {sidebarOpen && (
+        <>
+          <HistorySidebar width={sidebarWidth} />
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            title="Drag to resize sidebar • Double-click to reset"
+            onDoubleClick={() => setSidebarWidth(256)}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              setDragging("sidebar");
+            }}
+            className={`relative w-px shrink-0 cursor-col-resize bg-zinc-800/90 transition-colors hover:bg-indigo-500/80 after:absolute after:inset-y-0 after:-left-1 after:-right-1 ${
+              dragging === "sidebar" ? "bg-indigo-500" : ""
+            }`}
+          />
+        </>
+      )}
 
       <div className="flex flex-1 min-w-0 flex-col bg-surface-canvas">
         <TabBar />
@@ -172,18 +195,26 @@ export function App() {
           <div
             role="separator"
             aria-orientation={isHorizontal ? "vertical" : "horizontal"}
+            title="Drag to resize • Double-click to reset 50/50"
+            onDoubleClick={() => setSplitPercent(50)}
             onPointerDown={(e) => {
               e.preventDefault();
-              setDragging(true);
+              setDragging("split");
             }}
             className={`group relative shrink-0 bg-zinc-800/90 transition-colors hover:bg-indigo-500/80 ${
-              dragging ? "bg-indigo-500" : ""
+              dragging === "split" ? "bg-indigo-500" : ""
             } ${
               isHorizontal
-                ? "w-px cursor-col-resize after:absolute after:inset-y-0 after:-left-1 after:-right-1"
-                : "h-px cursor-row-resize after:absolute after:inset-x-0 after:-top-1 after:-bottom-1"
+                ? "w-px cursor-col-resize after:absolute after:inset-y-0 after:-left-1.5 after:-right-1.5"
+                : "h-px cursor-row-resize after:absolute after:inset-x-0 after:-top-1.5 after:-bottom-1.5"
             }`}
-          />
+          >
+            <span
+              className={`pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-indigo-400 opacity-0 transition-opacity group-hover:opacity-100 ${
+                dragging === "split" ? "opacity-100" : ""
+              } ${isHorizontal ? "h-7 w-1" : "h-1 w-7"}`}
+            />
+          </div>
 
           <div className="flex-1 min-h-0 min-w-0">
             <ResponsePane />

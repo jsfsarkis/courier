@@ -12,6 +12,7 @@ import {
   FolderPlus,
   Layers,
   Pencil,
+  Plus,
   Search,
   Settings2,
   Trash2,
@@ -85,6 +86,7 @@ function buildTree(
 }
 
 type InlinePromptState =
+  | { kind: "new-collection" }
   | { kind: "new-request"; parentFolder: string }
   | { kind: "new-folder"; parentFolder: string }
   | { kind: "rename-folder"; relPath: string }
@@ -96,7 +98,11 @@ type ModalTarget =
   | { kind: "folder"; relPath: string; meta: CollectionMeta }
   | null;
 
-export function HistorySidebar() {
+interface HistorySidebarProps {
+  width?: number;
+}
+
+export function HistorySidebar({ width = 256 }: HistorySidebarProps) {
   const activeWorkspacePath = useAppStore((s) => s.activeWorkspacePath);
   const workspaceSnapshot = useAppStore((s) => s.workspaceSnapshot);
   const recentWorkspaces = useAppStore((s) => s.recentWorkspaces);
@@ -107,6 +113,7 @@ export function HistorySidebar() {
 
   const switchWorkspace = useAppStore((s) => s.switchWorkspace);
   const removeWorkspaceAction = useAppStore((s) => s.removeWorkspaceAction);
+  const createLocalCollectionAction = useAppStore((s) => s.createLocalCollectionAction);
   const openTeamFolderDialog = useAppStore((s) => s.openTeamFolderDialog);
   const openImportModal = useAppStore((s) => s.openImportModal);
   const openExportModal = useAppStore((s) => s.openExportModal);
@@ -211,7 +218,9 @@ export function HistorySidebar() {
       return;
     }
 
-    if (prompt.kind === "new-folder") {
+    if (prompt.kind === "new-collection") {
+      await createLocalCollectionAction(text);
+    } else if (prompt.kind === "new-folder") {
       await createFolderAction(prompt.parentFolder, text);
     } else if (prompt.kind === "new-request") {
       await createRequestAction(prompt.parentFolder, text, "GET");
@@ -449,8 +458,14 @@ export function HistorySidebar() {
 
   const macOverlay = isMacOverlayWindow();
 
+  const showFilterBar =
+    (isTeamWorkspace && sidebarTab === "collection") || history.length > 0;
+
   return (
-    <aside className="relative flex h-full w-64 shrink-0 flex-col border-r border-zinc-800/90 bg-surface-chrome">
+    <aside
+      style={{ width: `${width}px` }}
+      className="relative flex h-full shrink-0 flex-col bg-surface-chrome"
+    >
       {/* Workspace Switcher Header — reserves left space on macOS overlay window for traffic lights */}
       <div
         data-tauri-drag-region
@@ -607,6 +622,18 @@ export function HistorySidebar() {
               type="button"
               onClick={() => {
                 setSwitcherOpen(false);
+                setInlinePrompt({ kind: "new-collection" });
+                setInlineText("");
+              }}
+              className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+            >
+              <Plus className="h-3.5 w-3.5 text-indigo-400" />
+              <span>New Local Collection...</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSwitcherOpen(false);
                 openImportModal();
               }}
               className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs font-medium text-zinc-200 hover:bg-zinc-800"
@@ -667,52 +694,87 @@ export function HistorySidebar() {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-1.5 border-b border-zinc-800/70 p-2">
+        <div className="space-y-1.5 border-b border-zinc-800/70 p-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setInlinePrompt({ kind: "new-collection" });
+                setInlineText("");
+              }}
+              className="flex h-7 items-center justify-center gap-1 rounded border border-zinc-800 bg-surface-panel px-2 text-xs font-medium text-zinc-200 transition-colors hover:border-indigo-500/50 hover:bg-zinc-800"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+              <span className="truncate">New Collection</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openImportModal()}
+              className="flex h-7 items-center justify-center gap-1.5 rounded border border-zinc-800 bg-surface-panel px-2 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-500/50 hover:bg-zinc-800 hover:text-zinc-100"
+            >
+              <ArrowDownToLine className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
+              <span className="truncate">Import</span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => void openTeamFolderDialog()}
-            className="flex h-7 items-center justify-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-500/50 hover:bg-zinc-900 hover:text-zinc-100"
+            className="flex h-7 w-full items-center justify-center gap-1.5 rounded border border-zinc-800/80 bg-zinc-900/50 px-2 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:bg-zinc-900 hover:text-zinc-200"
           >
-            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
-            <span className="truncate">Open Folder</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openImportModal()}
-            className="flex h-7 items-center justify-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 text-xs font-medium text-zinc-300 transition-colors hover:border-indigo-500/50 hover:bg-zinc-900 hover:text-zinc-100"
-          >
-            <ArrowDownToLine className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
-            <span className="truncate">Import</span>
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <span className="truncate">Open Git / YAML Folder...</span>
           </button>
         </div>
       )}
 
-      {/* Filter Bar */}
-      <div className="p-2 border-b border-zinc-800/70">
-        <div className="flex items-center gap-1.5 rounded-md border border-zinc-800/90 bg-zinc-900/60 px-2">
-          <Search className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+      {inlinePrompt?.kind === "new-collection" && (
+        <div className="border-b border-zinc-800/70 bg-surface-panel/60 p-2 space-y-1">
+          <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+            New Local Collection
+          </div>
           <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              isTeamWorkspace && sidebarTab === "collection"
-                ? "Filter endpoints..."
-                : "Filter history..."
-            }
-            className="h-7 w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
+            autoFocus
+            placeholder="Collection name (e.g. Core API)..."
+            value={inlineText}
+            onChange={(e) => setInlineText(e.target.value)}
+            onBlur={() => void submitInlinePrompt()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void submitInlinePrompt();
+              if (e.key === "Escape") setInlinePrompt(null);
+            }}
+            className="h-7 w-full rounded border border-indigo-500/80 bg-surface-canvas px-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
-          {query && (
-            <button
-              type="button"
-              onClick={() => setQuery("")}
-              className="text-zinc-500 hover:text-zinc-300"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
         </div>
-      </div>
+      )}
+
+      {/* Filter Bar — hidden when History is empty in Scratchpad */}
+      {showFilterBar && (
+        <div className="p-2 border-b border-zinc-800/70">
+          <div className="flex items-center gap-1.5 rounded-md border border-zinc-800/90 bg-surface-panel/70 px-2">
+            <Search className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={
+                isTeamWorkspace && sidebarTab === "collection"
+                  ? "Filter endpoints..."
+                  : "Filter history..."
+              }
+              className="h-7 w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="text-zinc-500 hover:text-zinc-300"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Collection Tree View */}
       {isTeamWorkspace && sidebarTab === "collection" ? (

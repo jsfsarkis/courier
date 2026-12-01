@@ -203,6 +203,7 @@ interface AppStoreState {
     options?: { openFirstRequest?: boolean },
   ) => Promise<void>;
   removeWorkspaceAction: (workspacePath: string) => Promise<void>;
+  createLocalCollectionAction: (name: string) => Promise<void>;
   openTeamFolderDialog: () => Promise<void>;
   reloadActiveWorkspace: () => Promise<void>;
   setSidebarTab: (tab: SidebarTab) => void;
@@ -1062,6 +1063,23 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
         }),
       ),
     ),
+
+  createLocalCollectionAction: async (name) => {
+    const cleanName = name.trim() || "New Collection";
+    const created = await createLocalCollectionWorkspace({
+      collection: {
+        name: cleanName,
+        description: "",
+        auth: createDefaultAuthConfig("none"),
+        headers: [],
+        order: [],
+      },
+      folders: [],
+      requests: [],
+    });
+    await get().switchWorkspace(created.root_path, { openFirstRequest: false });
+    set({ sidebarOpen: true, sidebarTab: "collection" });
+  },
 
   importCollectionAction: async (bundle, destination) => {
     const { activeWorkspacePath, workspaceSnapshot } = get();

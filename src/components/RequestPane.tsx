@@ -175,32 +175,25 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
         {subTab === "params" && (
           <div className="space-y-4 p-3">
             {spec.path_params.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 px-0.5">
-                  Path Variables
-                </div>
-                <KeyValueTable
-                  items={spec.path_params}
-                  onChange={setPathParams}
-                  valuePlaceholder="Path segment value"
-                  readOnlyKeys
-                  resolvedVariables={resolvedVars}
-                />
-              </div>
-            )}
-
-            <div className="space-y-1.5">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 px-0.5">
-                Query Parameters
-              </div>
               <KeyValueTable
-                items={spec.query_params}
-                onChange={setQueryParams}
-                keyPlaceholder="Parameter"
-                valuePlaceholder="Value"
+                sectionTitle="Path Variables"
+                items={spec.path_params}
+                onChange={setPathParams}
+                valuePlaceholder="Path segment value"
+                readOnlyKeys
                 resolvedVariables={resolvedVars}
               />
-            </div>
+            )}
+
+            <KeyValueTable
+              sectionTitle="Query Parameters"
+              items={spec.query_params}
+              onChange={setQueryParams}
+              keyPlaceholder="Parameter"
+              valuePlaceholder="Value"
+              allowBulkEdit
+              resolvedVariables={resolvedVars}
+            />
           </div>
         )}
 
@@ -211,7 +204,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
                 <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 px-0.5">
                   Inherited Parent Headers
                 </div>
-                <div className="rounded-md border border-zinc-800/80 overflow-hidden bg-zinc-900/25 divide-y divide-zinc-800/60">
+                <div className="rounded-md border border-zinc-800/80 overflow-hidden bg-surface-panel/50 divide-y divide-zinc-800/60">
                   {inheritedContext.inheritedHeaders.map((h) => (
                     <div
                       key={h.key}
@@ -230,20 +223,15 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
               </div>
             )}
 
-            <div className="space-y-1.5">
-              {inheritedContext && inheritedContext.inheritedHeaders.length > 0 && (
-                <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500 px-0.5">
-                  Request Headers
-                </div>
-              )}
-              <KeyValueTable
-                items={spec.headers}
-                onChange={setHeaders}
-                keyPlaceholder="Header"
-                valuePlaceholder="Value"
-                resolvedVariables={resolvedVars}
-              />
-            </div>
+            <KeyValueTable
+              sectionTitle="Request Headers"
+              items={spec.headers}
+              onChange={setHeaders}
+              keyPlaceholder="Header"
+              valuePlaceholder="Value"
+              allowBulkEdit
+              resolvedVariables={resolvedVars}
+            />
           </div>
         )}
 

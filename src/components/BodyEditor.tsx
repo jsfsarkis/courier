@@ -161,10 +161,12 @@ export function BodyEditor({ body, onChange }: BodyEditorProps) {
         {body.mode === "urlencoded" && (
           <div className="p-3">
             <KeyValueTable
+              sectionTitle="URL-Encoded Form Fields"
               items={body.form_fields}
               onChange={(form_fields) => onChange({ ...body, form_fields })}
               keyPlaceholder="Field name"
               valuePlaceholder="Field value"
+              allowBulkEdit
             />
           </div>
         )}
