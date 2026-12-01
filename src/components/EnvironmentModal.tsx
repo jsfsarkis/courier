@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, Globe, KeyRound, Plus, ShieldCheck, Trash2, X } from "lucide-react";
+import { ArrowDownToLine, Eye, EyeOff, Globe, KeyRound, Plus, ShieldCheck, Trash2, X } from "lucide-react";
+import { parseEnvironmentJson } from "../lib/converters/environments";
+import { pickJsonFileAndRead } from "../lib/ipc";
 import { useAppStore, type EnvModalTab } from "../store/useAppStore";
 import { createEmptyKeyValueItem, type KeyValueItem } from "../types";
 import { KeyValueTable } from "./KeyValueTable";
@@ -32,8 +34,10 @@ export function EnvironmentModal() {
   const deleteEnvironmentAction = useAppStore((s) => s.deleteEnvironmentAction);
   const loadSecretsAction = useAppStore((s) => s.loadSecretsAction);
   const saveSecretsAction = useAppStore((s) => s.saveSecretsAction);
+  const importEnvironmentsAction = useAppStore((s) => s.importEnvironmentsAction);
 
   const [tab, setTab] = useState<EnvModalTab>(envModalTab);
+  const [importError, setImportError] = useState<string | null>(null);
 
   // Committed YAML environment editor state
   const initialSelected =
@@ -130,6 +134,22 @@ export function EnvironmentModal() {
     setSelectedEnvOriginalName(null);
     if (environmentBundle.environments.length <= 1) {
       startNewEnvironment();
+    }
+  };
+
+  const handleImportEnvJson = async () => {
+    setImportError(null);
+    const picked = await pickJsonFileAndRead();
+    if (!picked) return;
+    try {
+      const envs = parseEnvironmentJson(picked.contents);
+      await importEnvironmentsAction(envs);
+      setIsCreatingNewEnv(false);
+      if (envs[0]) {
+        setSelectedEnvOriginalName(envs[0].name);
+      }
+    } catch (err) {
+      setImportError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -240,14 +260,30 @@ export function EnvironmentModal() {
         {tab === "environments" && (
           <div className="flex flex-1 min-h-0">
             <div className="flex w-52 shrink-0 flex-col border-r border-zinc-800/80 bg-zinc-950 p-2">
-              <button
-                type="button"
-                onClick={startNewEnvironment}
-                className="mb-2 flex h-7 w-full items-center justify-center gap-1 rounded border border-zinc-800 bg-zinc-900 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
-              >
-                <Plus className="h-3.5 w-3.5 text-indigo-400" />
-                <span>New Environment</span>
-              </button>
+              <div className="mb-2 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={startNewEnvironment}
+                  className="flex h-7 w-full items-center justify-center gap-1 rounded border border-zinc-800 bg-zinc-900 text-xs font-medium text-zinc-200 hover:bg-zinc-800"
+                >
+                  <Plus className="h-3.5 w-3.5 text-indigo-400" />
+                  <span>New Environment</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => void handleImportEnvJson()}
+                  title="Import Postman (*.postman_environment.json) or Hoppscotch environment JSON"
+                  className="flex h-7 w-full items-center justify-center gap-1 rounded border border-zinc-800 bg-zinc-900/60 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+                >
+                  <ArrowDownToLine className="h-3.5 w-3.5 text-emerald-400" />
+                  <span>Import JSON...</span>
+                </button>
+
+                {importError && (
+                  <p className="px-1 text-[11px] text-rose-400">{importError}</p>
+                )}
+              </div>
 
               <div className="flex-1 overflow-y-auto space-y-0.5">
                 {environmentBundle.environments.map((env) => {

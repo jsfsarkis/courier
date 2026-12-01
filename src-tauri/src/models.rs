@@ -281,11 +281,22 @@ pub struct WorkspaceSnapshot {
     pub dotenv_variables: BTreeMap<String, String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct ImportedEnvironmentPayload {
+    pub name: String,
+    #[serde(default)]
+    pub variables: BTreeMap<String, String>,
+    #[serde(default)]
+    pub secrets: BTreeMap<String, String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ImportedCollectionPayload {
     pub collection: CollectionMeta,
     pub folders: Vec<FolderEntry>,
     pub requests: Vec<RequestEntry>,
+    #[serde(default)]
+    pub environments: Vec<ImportedEnvironmentPayload>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

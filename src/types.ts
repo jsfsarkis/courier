@@ -106,6 +106,12 @@ export interface EnvironmentFile {
   variables: Record<string, string>;
 }
 
+export interface ImportedEnvironment {
+  name: string;
+  variables: Record<string, string>;
+  secrets: Record<string, string>;
+}
+
 export interface ResolvedVariable {
   value: string;
   source: string;

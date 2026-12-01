@@ -17,6 +17,7 @@ import {
   gitInitWorkspace,
   gitPullWorkspace,
   importCollectionIntoWorkspace,
+  importEnvironments,
   listHistory,
   loadDotenvSecrets,
   loadScratchpad,
@@ -52,6 +53,7 @@ import {
   type HistoryEntry,
   type HttpMethod,
   type HttpResponseOutput,
+  type ImportedEnvironment,
   type KeyValueItem,
   type OpenTab,
   type RecentWorkspace,
@@ -218,6 +220,7 @@ interface AppStoreState {
     envName: string | null,
     variablesMap: Record<string, string>,
   ) => Promise<void>;
+  importEnvironmentsAction: (environments: ImportedEnvironment[]) => Promise<void>;
 
   newTab: (initialSpec?: Partial<RequestSpec>) => void;
   closeTab: (tabId: string) => void;
@@ -569,6 +572,24 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
       variablesMap,
     );
     set({ environmentBundle: bundle });
+  },
+
+  importEnvironmentsAction: async (environments) => {
+    const { activeWorkspacePath } = get();
+    const envBundle = await importEnvironments(activeWorkspacePath, environments);
+    if (activeWorkspacePath) {
+      const [snapshot, gitStatus] = await Promise.all([
+        reloadWorkspace(activeWorkspacePath),
+        getWorkspaceGitStatus(activeWorkspacePath),
+      ]);
+      set({
+        environmentBundle: envBundle,
+        workspaceSnapshot: snapshot,
+        gitStatus,
+      });
+    } else {
+      set({ environmentBundle: envBundle });
+    }
   },
 
   newTab: (initialSpec) => {
@@ -1062,13 +1083,19 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
     const targetSubfolder = effectiveDest.targetSubfolder?.trim() ?? "";
 
     if (targetWorkspacePath === activeWorkspacePath) {
-      const [snapshot, appState, gitStatus] = await Promise.all([
-        importCollectionIntoWorkspace(targetWorkspacePath, targetSubfolder, bundle),
+      const snapshot = await importCollectionIntoWorkspace(
+        targetWorkspacePath,
+        targetSubfolder,
+        bundle,
+      );
+      const [appState, envBundle, gitStatus] = await Promise.all([
         getAppState(),
+        getEnvironmentBundle(targetWorkspacePath),
         getWorkspaceGitStatus(targetWorkspacePath),
       ]);
       set({
         workspaceSnapshot: snapshot,
+        environmentBundle: envBundle,
         gitStatus,
         recentWorkspaces: appState.recent_workspaces,
         sidebarOpen: true,

@@ -5,10 +5,10 @@ use std::path::{Component, Path, PathBuf};
 use serde::Serialize;
 
 use crate::models::{
-    AuthConfig, CollectionMeta, FolderEntry, ImportedCollectionPayload, KeyValueItem,
-    RequestEntry, RequestSpec, WorkspaceSnapshot,
+    AuthConfig, CollectionMeta, EnvironmentFile, FolderEntry, ImportedCollectionPayload,
+    KeyValueItem, RequestEntry, RequestSpec, WorkspaceSnapshot,
 };
-use crate::variables::{list_environment_files, load_dotenv_layers};
+use crate::variables::{import_environments_into_root, list_environment_files, load_dotenv_layers, save_environment_file};
 
 const COLLECTION_FILE: &str = "collection.yaml";
 const FOLDER_FILE: &str = "_folder.yaml";
@@ -520,6 +520,9 @@ pub fn import_collection_bundle(
     };
 
     write_bundle_entries(root, &base_prefix, &bundle.folders, &bundle.requests)?;
+    if !bundle.environments.is_empty() {
+        import_environments_into_root(root, &bundle.environments, true)?;
+    }
     load_workspace(root)
 }
 
@@ -531,7 +534,20 @@ pub fn export_bundle_to_yaml_dir(
     fs::create_dir_all(dest_root)
         .map_err(|e| format!("Failed creating export directory {}: {e}", dest_root.display()))?;
     save_collection_meta(dest_root, &bundle.collection)?;
-    write_bundle_entries(dest_root, "", &bundle.folders, &bundle.requests)
+    write_bundle_entries(dest_root, "", &bundle.folders, &bundle.requests)?;
+    for env in &bundle.environments {
+        if !env.name.trim().is_empty() {
+            save_environment_file(
+                dest_root,
+                None,
+                &EnvironmentFile {
+                    name: env.name.trim().to_string(),
+                    variables: env.variables.clone(),
+                },
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// Creates a new standalone collection workspace directory inside `collections_parent` (with
@@ -558,6 +574,9 @@ pub fn create_local_collection_workspace(
 
     let target_dir = next_available_dir(collections_parent, &base_slug);
     export_bundle_to_yaml_dir(&target_dir, bundle)?;
+    if !bundle.environments.is_empty() {
+        import_environments_into_root(&target_dir, &bundle.environments, false)?;
+    }
 
     let mut snapshot = load_workspace(&target_dir)?;
     snapshot.is_local_collection = true;
@@ -926,6 +945,7 @@ mod tests {
                     ..Default::default()
                 },
             }],
+            environments: Vec::new(),
         };
 
         // First import into empty workspace populates root `collection.yaml` + `discover.yaml`.
@@ -945,7 +965,14 @@ mod tests {
 
     #[test]
     fn creates_isolated_local_collection_workspaces_with_collision_suffixes() {
+        use crate::models::ImportedEnvironmentPayload;
+
         let collections_parent = make_temp_workspace("local_collections");
+        let mut env_vars = BTreeMap::new();
+        env_vars.insert("baseUrl".into(), "https://api.example.com".into());
+        let mut secret_vars = BTreeMap::new();
+        secret_vars.insert("apiKey".into(), "sk_test_123".into());
+
         let bundle = ImportedCollectionPayload {
             collection: CollectionMeta {
                 name: "Payments API".into(),
@@ -957,9 +984,14 @@ mod tests {
                 spec: RequestSpec {
                     name: "Create Charge".into(),
                     method: "POST".into(),
-                    url: "https://api.example.com/v1/charges".into(),
+                    url: "{{baseUrl}}/v1/charges".into(),
                     ..Default::default()
                 },
+            }],
+            environments: vec![ImportedEnvironmentPayload {
+                name: "Payments API".into(),
+                variables: env_vars,
+                secrets: secret_vars,
             }],
         };
 
@@ -968,6 +1000,18 @@ mod tests {
         assert!(first.root_path.ends_with("payments-api"));
         assert_eq!(first.collection.name, "Payments API");
         assert_eq!(first.requests.len(), 1);
+        assert_eq!(first.environments.len(), 1);
+        assert_eq!(
+            first.environments[0].variables.get("baseUrl").map(String::as_str),
+            Some("https://api.example.com")
+        );
+        let resolved_bundle =
+            crate::variables::build_environment_bundle(Path::new(&first.root_path), Some("Payments API"))
+                .unwrap();
+        assert_eq!(
+            resolved_bundle.resolved_variables.get("apiKey").map(|v| v.value.as_str()),
+            Some("sk_test_123")
+        );
 
         let second = create_local_collection_workspace(&collections_parent, &bundle).unwrap();
         assert!(second.is_local_collection);

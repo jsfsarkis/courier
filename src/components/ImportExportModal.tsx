@@ -13,6 +13,10 @@ import {
 } from "lucide-react";
 import { parseCurlCommand, toCurlCommand } from "../lib/converters/curl";
 import {
+  detectJsonImportKind,
+  parseEnvironmentJson,
+} from "../lib/converters/environments";
+import {
   exportToHoppscotchJson,
   parseHoppscotchJson,
   type ImportedCollectionBundle,
@@ -35,24 +39,9 @@ import {
 import { useAppStore, type ImportExportMode } from "../store/useAppStore";
 import { createDefaultAuthConfig } from "../types";
 
-type ImportSourceKind = "hoppscotch" | "postman" | "curl";
+type ImportSourceKind = "hoppscotch" | "postman" | "environment" | "curl";
 type ImportTargetChoice = "local" | "current" | "custom";
 type ExportTargetKind = "md-request" | "md-collection" | "curl" | "hoppscotch-json";
-
-function detectCollectionFormat(raw: string): "postman" | "hoppscotch" | null {
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (parsed && typeof parsed === "object" && "info" in parsed && "item" in parsed) {
-      return "postman";
-    }
-    if (parsed && typeof parsed === "object") {
-      return "hoppscotch";
-    }
-  } catch {
-    // Ignore incomplete or invalid JSON during typing.
-  }
-  return null;
-}
 
 export function ImportExportModal() {
   const importExportMode = useAppStore((s) => s.importExportMode);
@@ -64,6 +53,7 @@ export function ImportExportModal() {
   const activeTabId = useAppStore((s) => s.activeTabId);
   const applyImportedRequestToTab = useAppStore((s) => s.applyImportedRequestToTab);
   const importCollectionAction = useAppStore((s) => s.importCollectionAction);
+  const importEnvironmentsAction = useAppStore((s) => s.importEnvironmentsAction);
 
   const defaultTargetChoice: ImportTargetChoice =
     activeWorkspacePath &&
@@ -165,7 +155,7 @@ export function ImportExportModal() {
     setSelectedFilePath(picked.path);
     setRawInput(picked.contents);
 
-    const detected = detectCollectionFormat(picked.contents);
+    const detected = detectJsonImportKind(picked.contents);
     if (detected) {
       setImportKind(detected);
     }
@@ -196,6 +186,16 @@ export function ImportExportModal() {
         return;
       }
 
+      const detected = detectJsonImportKind(rawInput);
+      const effectiveKind = detected ?? importKind;
+
+      if (effectiveKind === "environment") {
+        const envs = parseEnvironmentJson(rawInput);
+        await importEnvironmentsAction(envs);
+        closeImportExportModal();
+        return;
+      }
+
       let destFolder = customFolderPath;
       if (targetChoice === "custom" && !destFolder) {
         destFolder = await pickWorkspaceDirectory();
@@ -205,8 +205,6 @@ export function ImportExportModal() {
         setCustomFolderPath(destFolder);
       }
 
-      const detected = detectCollectionFormat(rawInput);
-      const effectiveKind = detected ?? importKind;
       const bundle =
         effectiveKind === "hoppscotch"
           ? parseHoppscotchJson(rawInput)
@@ -343,6 +341,7 @@ export function ImportExportModal() {
                   [
                     { id: "hoppscotch", label: "Hoppscotch JSON" },
                     { id: "postman", label: "Postman v2.1" },
+                    { id: "environment", label: "Environment JSON" },
                     { id: "curl", label: "cURL Command" },
                   ] as const
                 ).map((item) => (
@@ -379,7 +378,7 @@ export function ImportExportModal() {
               </div>
             )}
 
-            {importKind !== "curl" && (
+            {importKind !== "curl" && importKind !== "environment" && (
               <div className="space-y-2 rounded-md border border-zinc-800/80 bg-zinc-900/35 p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs text-zinc-400">Import destination:</span>
@@ -471,7 +470,7 @@ export function ImportExportModal() {
                 const next = e.target.value;
                 setRawInput(next);
                 if (importKind !== "curl") {
-                  const detected = detectCollectionFormat(next);
+                  const detected = detectJsonImportKind(next);
                   if (detected) {
                     setImportKind(detected);
                   }
@@ -480,7 +479,9 @@ export function ImportExportModal() {
               placeholder={
                 importKind === "curl"
                   ? "curl -X POST 'https://api.example.com/v1/items' -H 'Authorization: Bearer ...'"
-                  : "Paste Hoppscotch or Postman JSON here, or click 'Choose .json File...' above"
+                  : importKind === "environment"
+                    ? "Paste Postman (*.postman_environment.json) or Hoppscotch environment JSON here, or click 'Choose .json File...' above"
+                    : "Paste Hoppscotch or Postman JSON here, or click 'Choose .json File...' above"
               }
               className="flex-1 min-h-0 w-full resize-none rounded-md border border-zinc-800 bg-zinc-900/50 p-3 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:border-indigo-500/70 focus:outline-none"
             />
@@ -499,9 +500,11 @@ export function ImportExportModal() {
               <span className="text-[11px] text-zinc-500">
                 {importKind === "curl"
                   ? "Tip: You can also paste cURL directly into the main URL bar."
-                  : targetChoice === "local"
-                    ? "Creates a local collection in Courier and populates the sidebar tree without opening tabs."
-                    : "Saves clean .yaml folders and requests and populates the sidebar tree without opening tabs."}
+                  : importKind === "environment"
+                    ? "Imports Postman or Hoppscotch environments and routes secret values to gitignored .env.*.local."
+                    : targetChoice === "local"
+                      ? "Creates a local collection (including collection variables) and populates the sidebar without opening tabs."
+                      : "Saves clean .yaml folders, requests, and collection variables without opening tabs."}
               </span>
               <button
                 type="button"

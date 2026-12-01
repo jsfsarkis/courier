@@ -1,3 +1,4 @@
+import { extractPostmanVariables } from "./environments";
 import type { ImportedCollectionBundle } from "./hoppscotch";
 import { parseDisplayUrl, syncPathParams } from "../urlSync";
 import {
@@ -333,15 +334,20 @@ export function parsePostmanJson(rawJson: string): ImportedCollectionBundle {
 
   walkItems(root.item, "");
 
+  const { variables, secrets } = extractPostmanVariables(root.variable);
+  const hasVars =
+    Object.keys(variables).length > 0 || Object.keys(secrets).length > 0;
+
   return {
     collection: {
       name: collectionName,
       description: extractPostmanDescription(info.description),
       auth: convertPostmanAuth(root.auth, "none"),
-      headers: [],
+      headers: convertPostmanKeyValues(root.header),
       order: [],
     },
     folders,
     requests,
+    environments: hasVars ? [{ name: collectionName, variables, secrets }] : [],
   };
 }

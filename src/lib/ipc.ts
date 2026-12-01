@@ -20,6 +20,7 @@ import {
   type GitStatusInfo,
   type GitSyncResult,
   type HistoryEntry,
+  type ImportedEnvironment,
   type RequestEntry,
   type RequestSpec,
   type ScratchpadState,
@@ -151,6 +152,16 @@ export async function deleteEnvironment(
   return invoke<EnvironmentBundle>("delete_environment", {
     workspacePath,
     name,
+  });
+}
+
+export async function importEnvironments(
+  workspacePath: string | null,
+  environments: ImportedEnvironment[],
+): Promise<EnvironmentBundle> {
+  return invoke<EnvironmentBundle>("import_environments", {
+    workspacePath,
+    environments,
   });
 }
 

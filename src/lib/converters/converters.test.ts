@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isCurlCommand, parseCurlCommand, toCurlCommand } from "./curl";
+import { detectJsonImportKind, parseEnvironmentJson } from "./environments";
 import { exportToHoppscotchJson, parseHoppscotchJson } from "./hoppscotch";
 import { requestToMarkdownSpec } from "./markdownSpec";
 import { parsePostmanJson } from "./postman";
@@ -184,6 +185,11 @@ describe("Phase 4 spec converters", () => {
         type: "bearer",
         bearer: [{ key: "token", value: "{{service_jwt}}" }],
       },
+      variable: [
+        { key: "baseUrl", value: "https://api.example.com", type: "string" },
+        { key: "service_jwt", value: "secret-jwt-123", type: "secret" },
+        { key: "ignoredVar", value: "skip", disabled: true },
+      ],
       item: [
         {
           name: "Billing",
@@ -222,5 +228,51 @@ describe("Phase 4 spec converters", () => {
     expect(bundle.requests[0].rel_path).toBe("billing/get-invoice.yaml");
     expect(bundle.requests[0].spec.path_params[0].value).toBe("inv_123");
     expect(bundle.requests[0].spec.examples[0].name).toBe("200 Invoice Found");
+    expect(bundle.environments).toEqual([
+      {
+        name: "Team Service",
+        variables: { baseUrl: "https://api.example.com" },
+        secrets: { service_jwt: "secret-jwt-123" },
+      },
+    ]);
+  });
+
+  it("parses and auto-detects Postman and Hoppscotch environment JSON files", () => {
+    const postmanEnv = JSON.stringify({
+      name: "Staging",
+      _postman_variable_scope: "environment",
+      values: [
+        { key: "baseUrl", value: "https://staging.example.com", type: "default", enabled: true },
+        { key: "apiKey", value: "sec_999", type: "secret", enabled: true },
+        { key: "disabledKey", value: "nope", enabled: false },
+      ],
+    });
+    expect(detectJsonImportKind(postmanEnv)).toBe("environment");
+    expect(parseEnvironmentJson(postmanEnv)).toEqual([
+      {
+        name: "Staging",
+        variables: { baseUrl: "https://staging.example.com" },
+        secrets: { apiKey: "sec_999" },
+      },
+    ]);
+
+    const hoppEnvs = JSON.stringify([
+      {
+        v: 2,
+        name: "Production",
+        variables: [
+          { key: "url_listener", initialValue: "", currentValue: "https://api.example.com", secret: false },
+          { key: "fa_token", initialValue: "", currentValue: "prod_tok", secret: true },
+        ],
+      },
+    ]);
+    expect(detectJsonImportKind(hoppEnvs)).toBe("environment");
+    expect(parseEnvironmentJson(hoppEnvs)).toEqual([
+      {
+        name: "Production",
+        variables: { url_listener: "https://api.example.com" },
+        secrets: { fa_token: "prod_tok" },
+      },
+    ]);
   });
 });

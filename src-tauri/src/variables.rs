@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::models::{EnvironmentBundle, EnvironmentFile, KeyValueItem, ResolvedVariable};
+use crate::models::{
+    EnvironmentBundle, EnvironmentFile, ImportedEnvironmentPayload, KeyValueItem, ResolvedVariable,
+};
 
 const ENVIRONMENTS_DIR: &str = "environments";
 
@@ -118,6 +120,71 @@ pub fn save_environment_file(
         .map_err(|e| format!("Failed saving {}: {e}", target_path.display()))?;
 
     list_environment_files(workspace_root)
+}
+
+/// Persists imported environments (`environments/<slug>.yaml`) and any secret entries
+/// (`.env.<slug>.local`), merging with existing keys of the same environment name and returning
+/// the first imported environment's normalized name.
+pub fn import_environments_into_root(
+    env_root: &Path,
+    incoming: &[ImportedEnvironmentPayload],
+    guard_gitignore: bool,
+) -> Result<Option<String>, String> {
+    let mut existing = list_environment_files(env_root)?;
+    let mut first_imported_name: Option<String> = None;
+
+    for item in incoming {
+        let clean_name = if item.name.trim().is_empty() {
+            "Imported Environment".to_string()
+        } else {
+            item.name.trim().to_string()
+        };
+
+        let mut merged_vars = existing
+            .iter()
+            .find(|e| e.name.eq_ignore_ascii_case(&clean_name))
+            .map(|e| e.variables.clone())
+            .unwrap_or_default();
+        for (k, v) in &item.variables {
+            let trimmed = k.trim();
+            if !trimmed.is_empty() {
+                merged_vars.insert(trimmed.to_string(), v.clone());
+            }
+        }
+
+        existing = save_environment_file(
+            env_root,
+            None,
+            &EnvironmentFile {
+                name: clean_name.clone(),
+                variables: merged_vars,
+            },
+        )?;
+
+        if !item.secrets.is_empty() {
+            let mut merged_secrets = load_dotenv_secret_file(env_root, Some(&clean_name));
+            for (k, v) in &item.secrets {
+                let trimmed = k.trim();
+                if !trimmed.is_empty() {
+                    merged_secrets.insert(trimmed.to_string(), v.clone());
+                }
+            }
+            if !merged_secrets.is_empty() {
+                save_dotenv_secret_file(
+                    env_root,
+                    Some(&clean_name),
+                    &merged_secrets,
+                    guard_gitignore,
+                )?;
+            }
+        }
+
+        if first_imported_name.is_none() {
+            first_imported_name = Some(clean_name);
+        }
+    }
+
+    Ok(first_imported_name)
 }
 
 pub fn delete_environment_file(
@@ -615,6 +682,36 @@ mod tests {
 
         let after_del = delete_environment_file(&root, "Production").unwrap();
         assert!(after_del.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn imports_environments_splitting_committed_variables_and_dotenv_secrets() {
+        let root = make_temp_dir("env_import");
+        let payload = vec![ImportedEnvironmentPayload {
+            name: "Staging".into(),
+            variables: BTreeMap::from([("baseUrl".into(), "https://staging.example.com".into())]),
+            secrets: BTreeMap::from([("apiKey".into(), "sk_stage_42".into())]),
+        }];
+
+        let first = import_environments_into_root(&root, &payload, true).unwrap();
+        assert_eq!(first.as_deref(), Some("Staging"));
+        assert!(root.join("environments/staging.yaml").is_file());
+        assert!(root.join(".env.staging.local").is_file());
+        assert!(root.join(".gitignore").is_file());
+
+        let bundle = build_environment_bundle(&root, Some("Staging")).unwrap();
+        assert_eq!(
+            bundle.resolved_variables.get("baseUrl").unwrap().value,
+            "https://staging.example.com"
+        );
+        assert!(!bundle.resolved_variables.get("baseUrl").unwrap().is_secret);
+        assert_eq!(
+            bundle.resolved_variables.get("apiKey").unwrap().value,
+            "sk_stage_42"
+        );
+        assert!(bundle.resolved_variables.get("apiKey").unwrap().is_secret);
 
         let _ = fs::remove_dir_all(&root);
     }

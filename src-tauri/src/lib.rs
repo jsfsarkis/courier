@@ -16,8 +16,9 @@ use uuid::Uuid;
 
 use crate::models::{
     AppPersistentState, CollectionMeta, EnvironmentBundle, EnvironmentFile, FolderEntry,
-    GitStatusInfo, GitSyncResult, HistoryEntry, ImportedCollectionPayload, RequestEntry,
-    RequestSpec, ScratchpadState, SendRequestInput, WorkspaceDraftState, WorkspaceSnapshot,
+    GitStatusInfo, GitSyncResult, HistoryEntry, ImportedCollectionPayload,
+    ImportedEnvironmentPayload, RequestEntry, RequestSpec, ScratchpadState, SendRequestInput,
+    WorkspaceDraftState, WorkspaceSnapshot,
 };
 use crate::watcher::WorkspaceWatcherState;
 
@@ -482,6 +483,26 @@ async fn import_collection_into_workspace(
         Some((&snapshot.root_path, &snapshot.collection.name)),
     )?;
 
+    if let Some(first_env) = bundle.environments.first() {
+        let clean = first_env.name.trim();
+        if !clean.is_empty() {
+            let stored = storage::get_active_environment_in_dir(&data_dir, &snapshot.root_path)?;
+            let has_valid_active = stored.as_deref().is_some_and(|cur| {
+                snapshot
+                    .environments
+                    .iter()
+                    .any(|e| e.name.eq_ignore_ascii_case(cur))
+            });
+            if !has_valid_active {
+                storage::set_active_environment_in_dir(
+                    &data_dir,
+                    &snapshot.root_path,
+                    Some(clean.to_string()),
+                )?;
+            }
+        }
+    }
+
     Ok(snapshot)
 }
 
@@ -501,7 +522,43 @@ async fn create_local_collection_workspace(
         Some((&snapshot.root_path, &snapshot.collection.name)),
     )?;
 
+    if let Some(first_env) = snapshot.environments.first() {
+        storage::set_active_environment_in_dir(
+            &data_dir,
+            &snapshot.root_path,
+            Some(first_env.name.clone()),
+        )?;
+    }
+
     Ok(snapshot)
+}
+
+#[tauri::command]
+async fn import_environments(
+    app: AppHandle,
+    lock: State<'_, StorageLock>,
+    workspace_path: Option<String>,
+    environments: Vec<ImportedEnvironmentPayload>,
+) -> Result<EnvironmentBundle, String> {
+    let data_dir = resolve_app_data_dir(&app)?;
+    let (env_root, ws_key, is_team_repo) =
+        resolve_environment_root(&app, workspace_path.as_deref())?;
+    let guard_gitignore = is_team_repo && !storage::is_local_collection_path(&data_dir, &ws_key);
+
+    let first_imported =
+        variables::import_environments_into_root(&env_root, &environments, guard_gitignore)?;
+
+    let next_active = {
+        let _guard = lock.0.lock().await;
+        if let Some(imported_name) = first_imported {
+            storage::set_active_environment_in_dir(&data_dir, &ws_key, Some(imported_name.clone()))?;
+            Some(imported_name)
+        } else {
+            storage::get_active_environment_in_dir(&data_dir, &ws_key)?
+        }
+    };
+
+    variables::build_environment_bundle(&env_root, next_active.as_deref())
 }
 
 #[tauri::command]
@@ -630,6 +687,7 @@ pub fn run() {
             delete_workspace_request,
             import_collection_into_workspace,
             create_local_collection_workspace,
+            import_environments,
             remove_workspace,
             export_yaml_bundle_to_folder,
             read_local_text_file,

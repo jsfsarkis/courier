@@ -1,4 +1,5 @@
 import { syncPathParams } from "../urlSync";
+import { extractHoppscotchVariables } from "./environments";
 import {
   createDefaultAuthConfig,
   createDefaultRequestSpec,
@@ -6,6 +7,7 @@ import {
   type CollectionMeta,
   type ExampleRequestOverrides,
   type FolderEntry,
+  type ImportedEnvironment,
   type KeyValueItem,
   type MultipartField,
   type RequestBody,
@@ -19,6 +21,7 @@ export interface ImportedCollectionBundle {
   collection: CollectionMeta;
   folders: FolderEntry[];
   requests: RequestEntry[];
+  environments?: ImportedEnvironment[];
 }
 
 function slugifySegment(name: string, fallback = "item"): string {
@@ -530,10 +533,17 @@ export function parseHoppscotchJson(rawJson: string): ImportedCollectionBundle {
     }
     if (validCols.length === 1) {
       const root = validCols[0];
+      const colName =
+        typeof root.name === "string" && root.name.trim()
+          ? root.name.trim()
+          : "Imported Collection";
       walkFolder(root, "");
+      const { variables, secrets } = extractHoppscotchVariables(root.variables);
+      const hasVars =
+        Object.keys(variables).length > 0 || Object.keys(secrets).length > 0;
       return {
         collection: {
-          name: typeof root.name === "string" && root.name.trim() ? root.name.trim() : "Imported Collection",
+          name: colName,
           description: typeof root.description === "string" ? root.description : "",
           auth: convertHoppAuth(root.auth, "none"),
           headers: normalizeHoppKeyValues(root.headers),
@@ -541,11 +551,23 @@ export function parseHoppscotchJson(rawJson: string): ImportedCollectionBundle {
         },
         folders,
         requests,
+        environments: hasVars ? [{ name: colName, variables, secrets }] : [],
       };
     }
 
     // Multiple collections in array -> place each top-level collection into its own subfolder.
     walkFolder({ folders: validCols, requests: [] }, "");
+    const envs: ImportedEnvironment[] = [];
+    validCols.forEach((col, idx) => {
+      const { variables, secrets } = extractHoppscotchVariables(col.variables);
+      if (Object.keys(variables).length > 0 || Object.keys(secrets).length > 0) {
+        const colName =
+          typeof col.name === "string" && col.name.trim()
+            ? col.name.trim()
+            : `Collection ${idx + 1}`;
+        envs.push({ name: colName, variables, secrets });
+      }
+    });
     return {
       collection: {
         name: "Imported Hoppscotch Workspace",
@@ -556,6 +578,7 @@ export function parseHoppscotchJson(rawJson: string): ImportedCollectionBundle {
       },
       folders,
       requests,
+      environments: envs,
     };
   }
 
@@ -582,17 +605,22 @@ export function parseHoppscotchJson(rawJson: string): ImportedCollectionBundle {
       },
       folders: [],
       requests: [{ rel_path: `${slugifySegment(spec.name, "request")}.yaml`, spec }],
+      environments: [],
     };
   }
 
   // Case 3: Single Hoppscotch collection object.
+  const colName =
+    typeof obj.name === "string" && obj.name.trim()
+      ? obj.name.trim()
+      : "Imported Collection";
   walkFolder(obj, "");
+  const { variables, secrets } = extractHoppscotchVariables(obj.variables);
+  const hasVars =
+    Object.keys(variables).length > 0 || Object.keys(secrets).length > 0;
   return {
     collection: {
-      name:
-        typeof obj.name === "string" && obj.name.trim()
-          ? obj.name.trim()
-          : "Imported Collection",
+      name: colName,
       description: typeof obj.description === "string" ? obj.description : "",
       auth: convertHoppAuth(obj.auth, "none"),
       headers: normalizeHoppKeyValues(obj.headers),
@@ -600,6 +628,7 @@ export function parseHoppscotchJson(rawJson: string): ImportedCollectionBundle {
     },
     folders,
     requests,
+    environments: hasVars ? [{ name: colName, variables, secrets }] : [],
   };
 }
 
