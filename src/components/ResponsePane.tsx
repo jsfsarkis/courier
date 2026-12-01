@@ -148,7 +148,7 @@ export function ResponsePane() {
       return null;
     }
     return (
-      <div className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto no-scrollbar border-b border-zinc-800/80 bg-zinc-950 px-3">
+      <div className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto no-scrollbar border-b border-zinc-800/80 bg-surface-panel/60 px-3">
         <button
           type="button"
           onClick={() => setSelectedExample(activeTab.id, "live")}
@@ -191,7 +191,7 @@ export function ResponsePane() {
 
   if (isSending && effectiveSelection === "live") {
     return (
-      <div className="flex h-full flex-col bg-zinc-950">
+      <div className="flex h-full flex-col bg-surface-canvas">
         {renderSourceSelector()}
         <div className="flex flex-1 flex-col items-center justify-center gap-2.5 text-zinc-400">
           <Loader2 className="h-5 w-5 animate-spin text-indigo-400" />
@@ -203,7 +203,7 @@ export function ResponsePane() {
 
   if (error && effectiveSelection === "live") {
     return (
-      <div className="flex h-full flex-col bg-zinc-950">
+      <div className="flex h-full flex-col bg-surface-canvas">
         {renderSourceSelector()}
         <div className="flex flex-1 flex-col justify-center p-6">
           <div className="mx-auto max-w-lg w-full rounded-lg border border-rose-500/30 bg-rose-950/20 p-4">
@@ -224,7 +224,7 @@ export function ResponsePane() {
     const isMac =
       typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
     return (
-      <div className="flex h-full flex-col bg-zinc-950">
+      <div className="flex h-full flex-col bg-surface-canvas">
         {renderSourceSelector()}
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/60 text-zinc-500">
@@ -258,7 +258,7 @@ export function ResponsePane() {
       Boolean(activeExample!.request_overrides.body));
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-zinc-950">
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-surface-canvas">
       {renderSourceSelector()}
 
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-3 gap-2">

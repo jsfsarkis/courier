@@ -113,7 +113,7 @@ export function AuthEditor({
                 placeholder="eyJhbGciOiJIUzI1NiIs... or {{token}}"
                 value={auth.token}
                 onChange={(e) => onChange({ ...auth, type: "bearer", token: e.target.value })}
-                className="h-8 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+                className="h-8 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
               />
               <button
                 type="button"
@@ -157,7 +157,7 @@ export function AuthEditor({
                   onChange={(e) =>
                     onChange({ ...auth, type: "basic", password: e.target.value })
                   }
-                  className="h-8 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+                  className="h-8 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
                 />
                 <button
                   type="button"
@@ -222,7 +222,7 @@ export function AuthEditor({
                   onChange={(e) =>
                     onChange({ ...auth, type: "api_key", key_value: e.target.value })
                   }
-                  className="h-8 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+                  className="h-8 flex-1 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
                 />
                 <button
                   type="button"

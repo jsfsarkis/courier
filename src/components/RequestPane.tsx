@@ -96,7 +96,7 @@ export function RequestPane({ urlInputRef }: RequestPaneProps) {
   };
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col bg-zinc-950">
+    <div className="flex h-full min-h-0 min-w-0 flex-col bg-surface-canvas">
       <UrlBar urlInputRef={urlInputRef} variableAnalysis={variableAnalysis} />
 
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-3 gap-2">

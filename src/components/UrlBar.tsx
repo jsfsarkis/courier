@@ -45,9 +45,9 @@ export function UrlBar({ urlInputRef, variableAnalysis }: UrlBarProps) {
     Boolean(variableAnalysis?.hasDynamicUrl) || unresolved.length > 0;
 
   return (
-    <div className="border-b border-zinc-800/90 bg-zinc-950 px-3 py-2.5 space-y-1.5">
+    <div className="border-b border-zinc-800/90 bg-surface-canvas px-3 py-2.5 space-y-1.5">
       <div className="flex items-center gap-1.5">
-        <div className="flex flex-1 min-w-0 items-center rounded-md border border-zinc-800 bg-zinc-900/80 transition-colors focus-within:border-indigo-500/70 focus-within:bg-zinc-900">
+        <div className="flex flex-1 min-w-0 items-center rounded-md border border-zinc-700/80 bg-surface-panel transition-colors focus-within:border-indigo-500/80">
           <select
             aria-label="HTTP Method"
             value={activeTab.spec.method}
@@ -99,7 +99,7 @@ export function UrlBar({ urlInputRef, variableAnalysis }: UrlBarProps) {
                 void sendActiveRequest();
               }
             }}
-            className="h-8 flex-1 min-w-0 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+            className="h-8 flex-1 min-w-0 bg-transparent px-2.5 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
 

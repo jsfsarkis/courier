@@ -144,10 +144,10 @@ export function App() {
   const isHorizontal = splitDirection === "horizontal";
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className="flex h-screen w-screen overflow-hidden bg-surface-chrome text-zinc-100">
       {sidebarOpen && <HistorySidebar />}
 
-      <div className="flex flex-1 min-w-0 flex-col">
+      <div className="flex flex-1 min-w-0 flex-col bg-surface-canvas">
         <TabBar />
 
         <div

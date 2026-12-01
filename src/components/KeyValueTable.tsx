@@ -60,9 +60,9 @@ export function KeyValueTable({
     : "grid-cols-[32px_1fr_1fr_32px]";
 
   return (
-    <div className="w-full border border-zinc-800/80 rounded-md overflow-hidden bg-zinc-900/30">
+    <div className="w-full border border-zinc-800/90 rounded-md overflow-hidden bg-surface-panel/70">
       <div
-        className={`grid ${gridCols} items-center border-b border-zinc-800/80 bg-zinc-900/70 px-1 py-1.5 text-[11px] font-medium text-zinc-500`}
+        className={`grid ${gridCols} items-center border-b border-zinc-800/90 bg-surface-panel px-1 py-1.5 text-[11px] font-medium text-zinc-400`}
       >
         <span />
         <span className="px-2">Key</span>
@@ -117,7 +117,7 @@ export function KeyValueTable({
                   placeholder={isGhost ? `${keyPlaceholder}...` : keyPlaceholder}
                   value={row.key}
                   onChange={(e) => updateRow(idx, { key: e.target.value })}
-                  className="h-7 min-w-0 bg-transparent px-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none"
+                  className="h-7 min-w-0 bg-transparent px-2 font-mono text-xs text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
                 />
               )}
 
@@ -133,7 +133,7 @@ export function KeyValueTable({
                       : undefined
                   }
                   onChange={(e) => updateRow(idx, { value: e.target.value })}
-                  className="h-7 flex-1 min-w-0 bg-transparent px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+                  className="h-7 flex-1 min-w-0 bg-transparent px-2 font-mono text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
                 />
                 {unresolvedInRow.length > 0 && (
                   <span
@@ -151,7 +151,7 @@ export function KeyValueTable({
                   placeholder={isGhost ? `${descriptionPlaceholder}...` : descriptionPlaceholder}
                   value={row.description}
                   onChange={(e) => updateRow(idx, { description: e.target.value })}
-                  className="h-7 min-w-0 border-l border-zinc-800/60 bg-transparent px-2 text-xs text-zinc-400 placeholder:text-zinc-600 focus:text-zinc-200 focus:outline-none"
+                  className="h-7 min-w-0 border-l border-zinc-800/60 bg-transparent px-2 text-xs text-zinc-400 placeholder:text-zinc-500 focus:text-zinc-200 focus:outline-none"
                 />
               )}
 

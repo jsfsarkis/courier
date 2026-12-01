@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { isTabDirty, parentFolderFromRelPath } from "../lib/inheritance";
 import { getMethodBadgeClasses, getMethodTextColor } from "../lib/methodColors";
+import { isMacOverlayWindow } from "../lib/platform";
 import { useAppStore } from "../store/useAppStore";
 import type { CollectionMeta, FolderEntry, RequestEntry } from "../types";
 import { CollectionSettingsModal } from "./CollectionSettingsModal";
@@ -444,10 +445,17 @@ export function HistorySidebar() {
     );
   };
 
+  const macOverlay = isMacOverlayWindow();
+
   return (
-    <aside className="relative flex h-full w-64 shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950">
-      {/* Workspace Switcher Header */}
-      <div className="relative flex h-9 shrink-0 items-center justify-between border-b border-zinc-800/90 px-2.5 gap-1">
+    <aside className="relative flex h-full w-64 shrink-0 flex-col border-r border-zinc-800/90 bg-surface-chrome">
+      {/* Workspace Switcher Header — reserves left space on macOS overlay window for traffic lights */}
+      <div
+        data-tauri-drag-region
+        className={`relative flex h-10 shrink-0 items-center justify-between border-b border-zinc-800/90 pr-2.5 gap-1 ${
+          macOverlay ? "pl-[76px]" : "pl-2.5"
+        }`}
+      >
         <button
           type="button"
           onClick={() => setSwitcherOpen((v) => !v)}
@@ -669,7 +677,7 @@ export function HistorySidebar() {
                 ? "Filter endpoints..."
                 : "Filter history..."
             }
-            className="h-7 w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-600 focus:outline-none"
+            className="h-7 w-full bg-transparent text-xs text-zinc-200 placeholder:text-zinc-500 focus:outline-none"
           />
           {query && (
             <button

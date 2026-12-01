@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { isTabDirty } from "../lib/inheritance";
 import { getMethodTextColor } from "../lib/methodColors";
+import { isApplePlatform, isMacOverlayWindow } from "../lib/platform";
 import { useAppStore } from "../store/useAppStore";
 import { GitSyncPopover } from "./GitSyncPopover";
 
@@ -56,8 +57,8 @@ export function TabBar() {
 
   const isTeamWorkspace = Boolean(activeWorkspacePath);
   const resolvedVarCount = Object.keys(environmentBundle.resolved_variables).length;
-  const isMac =
-    typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+  const isMac = isApplePlatform();
+  const macOverlay = isMacOverlayWindow();
 
   const startRename = (tabId: string, currentName: string) => {
     setEditingTabId(tabId);
@@ -70,7 +71,12 @@ export function TabBar() {
   };
 
   return (
-    <div className="flex h-9 shrink-0 items-center border-b border-zinc-800/90 bg-zinc-950 px-1.5 gap-1">
+    <div
+      data-tauri-drag-region
+      className={`flex h-10 shrink-0 items-center border-b border-zinc-800/90 bg-surface-chrome pr-2 gap-1 ${
+        macOverlay && !sidebarOpen ? "pl-[78px]" : "pl-1.5"
+      }`}
+    >
       <button
         type="button"
         onClick={toggleSidebar}
@@ -84,7 +90,10 @@ export function TabBar() {
 
       <div className="h-4 w-px bg-zinc-800/80 mx-0.5 shrink-0" />
 
-      <div className="flex flex-1 items-center overflow-x-auto no-scrollbar gap-0.5">
+      <div
+        data-tauri-drag-region
+        className="flex flex-1 items-center overflow-x-auto no-scrollbar gap-1"
+      >
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
           const isEditing = editingTabId === tab.id;
@@ -106,10 +115,10 @@ export function TabBar() {
                 setContextMenu({ tabId: tab.id, x: e.clientX, y: e.clientY });
               }}
               onDoubleClick={() => startRename(tab.id, tab.spec.name)}
-              className={`group relative flex h-7 max-w-52 min-w-28 cursor-pointer items-center gap-1.5 rounded px-2.5 text-xs transition-colors ${
+              className={`group relative flex h-7 max-w-52 min-w-28 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors ${
                 isActive
-                  ? "bg-zinc-900 text-zinc-100 ring-1 ring-zinc-800"
-                  : "text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200"
+                  ? "bg-surface-panel text-zinc-100 ring-1 ring-zinc-700/80 shadow-2xs"
+                  : "text-zinc-400 hover:bg-zinc-900/60 hover:text-zinc-200"
               }`}
             >
               <span

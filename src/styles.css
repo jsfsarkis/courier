@@ -1,8 +1,18 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Linear-inspired crisp Light mode overrides mapped onto zinc surface/text tokens */
+/* 3-tier surface hierarchy: recessed chrome (sidebar/tabs), elevated active canvas, crisp input panels */
+@theme {
+  --color-surface-chrome: #09090b;
+  --color-surface-canvas: #0f1014;
+  --color-surface-panel: #16171d;
+}
+
+/* Linear-inspired crisp Light mode overrides mapped onto surface and zinc tokens */
 html.light {
+  --color-surface-chrome: #f3f4f6;
+  --color-surface-canvas: #ffffff;
+  --color-surface-panel: #f8f9fb;
   --color-zinc-950: #ffffff;
   --color-zinc-900: #f4f4f6;
   --color-zinc-800: #e4e4e7;
@@ -23,6 +33,7 @@ html.light {
   body {
     font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
     user-select: none;
+    background-color: var(--color-surface-chrome);
   }
 
   input,
